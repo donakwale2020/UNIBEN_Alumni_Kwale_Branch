@@ -1,0 +1,9 @@
+{% extends 'portal/base.html' %}{% block content %}
+<section class="page-hero"><div class="container py-5"><h1>Member Directory</h1><p>Find and connect with fellow Kwale Branch alumni.</p></div></section>
+<div class="container py-5"><form method="get" class="content-card mb-4"><div class="row g-2 align-items-end">
+<div class="col-md-5"><label class="form-label">Search by name, membership number or graduation year</label><input class="form-control" name="q" value="{{search_query}}" placeholder="Name, membership number or year"></div>
+<div class="col-md-3"><label class="form-label">Graduation year filter</label><select class="form-select" name="graduation_year"><option value="">All years</option>{% for year in graduation_years %}<option value="{{year}}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{year}}</option>{% endfor %}</select></div>
+
+<div class="col-md-1"><button class="btn btn-gold w-100">Find</button></div></div></form>
+<div class="d-flex flex-wrap gap-1 mb-4"><a class="btn btn-sm btn-outline-secondary" href="{% url 'members' %}">All</a>{% for letter in alphabet %}<a class="btn btn-sm {% if selected_letter == letter %}btn-gold{% else %}btn-outline-secondary{% endif %}" href="?letter={{letter}}{% if selected_year %}&graduation_year={{selected_year}}{% endif %}">{{letter}}</a>{% endfor %}</div>
+<div class="row g-3">{% for m in members %}<div class="col-md-4"><a href="{% url 'member_detail' m.pk %}" class="content-card d-flex gap-3 text-decoration-none text-reset h-100">{% if m.photograph %}<img class="avatar" src="{{m.photograph.url}}" alt="{{m.full_name}}">{% else %}<div class="avatar avatar-empty">U</div>{% endif %}<div><b>{{m.full_name}}</b><p class="mb-1">{{m.membership_no}}</p><small>{% if m.graduation_year %}{{m.graduation_year}}{% endif %}</small></div></a></div>{% empty %}<p>No members match these filters.</p>{% endfor %}</div></div>{% endblock %}

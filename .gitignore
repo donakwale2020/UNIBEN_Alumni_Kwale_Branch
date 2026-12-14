@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.env
+venv/
+.venv/
+media/
+staticfiles/
+.DS_Store
+.build_state
+build.log
+uniben_build_step.log

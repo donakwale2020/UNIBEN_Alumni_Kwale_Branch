@@ -1,0 +1,23 @@
+{% extends 'portal/base.html' %}
+{% block title %}Create Member Login | UNIBEN Alumni Kwale{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-4">
+  <h1>Create Member Login</h1>
+  <p>Already registered members can create a secure portal account using the name recorded in the membership register and their registered phone number.</p>
+</div></section>
+<div class="container py-5"><div class="row justify-content-center"><div class="col-lg-7">
+<div class="form-shell">
+  <h3 class="mb-3">Member account registration</h3>
+  <div class="alert alert-info">Only members whose applications have been approved can create a login. Admin and Superuser may grant the required approvals on behalf of unavailable officers. This form creates a normal member account, not an Admin or Superuser account.</div>
+  <form method="post" novalidate>{% csrf_token %}
+    <div class="mb-3"><label class="form-label" for="member_name">Full Registered Name</label><input class="form-control" id="member_name" name="member_name" required autocomplete="off" placeholder="Enter your full name exactly as registered"><div class="form-text">Your name is matched against the full_name field in the registered members database. Enter your complete registered name.</div></div>
+    <div class="mb-3"><label class="form-label" for="phone">Registered Phone Number</label><input class="form-control" id="phone" name="phone" required autocomplete="tel" placeholder="Use the phone number on your membership record"></div>
+    <hr><h5>Choose your login details</h5>
+    <div class="mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" required autocomplete="username"></div>
+    <div class="mb-3"><label class="form-label" for="password1">Create Password</label><input class="form-control" type="password" id="password1" name="password1" required autocomplete="new-password"></div>
+    <div class="mb-3"><label class="form-label" for="password2">Confirm Password</label><input class="form-control" type="password" id="password2" name="password2" required autocomplete="new-password"></div>
+    <button class="btn btn-gold" type="submit">Create Member Login</button>
+    <a class="btn btn-outline-purple ms-2" href="{% url 'login' %}">I already have an account</a>
+  </form>
+</div></div></div></div>
+{% endblock %}

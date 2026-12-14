@@ -1,0 +1,20 @@
+{% extends 'portal/base.html' %}{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>Make Thrift Contribution</h1><p>Member: {{member.full_name}} | Monthly commitment: ₦{{member.monthly_amount|floatformat:2}}</p></div></section>
+<div class="container py-5"><div class="content-card"><form method="post" enctype="multipart/form-data">{% csrf_token %}<div class="row g-3">
+<div class="col-md-4"><label class="form-label">Amount (₦)</label><input class="form-control" type="number" min=".01" step=".01" name="amount" required></div>
+<div class="col-md-4"><label class="form-label">Payment Date</label><input class="form-control" type="date" name="payment_date" value="{{today|date:'Y-m-d'}}" required></div>
+<div class="col-md-4"><label class="form-label">Payment Method</label><select class="form-select" name="method"><option value="BANK" {% if request.GET.method != "ONLINE" %}selected{% endif %}>Bank/Transfer</option><option value="ONLINE" {% if request.GET.method == "ONLINE" %}selected{% endif %}>Online payment (Paystack)</option></select></div>
+<div class="col-md-6"><label class="form-label">Name of person making payment</label><input class="form-control" name="payer_name" value="{{member.full_name}}" required></div>
+<div class="col-md-6"><label class="form-label">Bank Reference / Teller (Bank transfer)</label><input class="form-control" name="reference"></div>
+<div class="col-md-6"><label class="form-label" for="thrift-evidence">Upload Receipt / Evidence</label><div class="receipt-upload-control"><input class="visually-hidden" id="thrift-evidence" type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf,application/pdf,image/jpeg,image/png"><label class="btn btn-outline-purple" for="thrift-evidence"><span aria-hidden="true">＋</span> Choose Receipt File</label><span id="thrift-evidence-name" class="receipt-file-name" aria-live="polite">No file selected</span></div><div class="form-text">Select a clear JPG, PNG or PDF teller/transfer receipt. You can also paste the bank alert below.</div></div>
+<div class="col-12"><label class="form-label">Paste Bank Alert / Transaction Message</label><textarea class="form-control" name="transaction_message" rows="4"></textarea></div>
+</div><p class="text-muted mt-3">Online payments are verified through the configured payment gateway. Bank/transfer and cash submissions require approval by both the Thrift Committee Chairman and Secretary before they are credited. After approval, you can download and print your PDF receipt.</p><button class="btn btn-gold mt-2">Continue</button></form></div></div>{% endblock %}
+{% block extra_js %}<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const input = document.getElementById('thrift-evidence');
+  const name = document.getElementById('thrift-evidence-name');
+  if (input && name) input.addEventListener('change', function () {
+    name.textContent = input.files && input.files.length ? input.files[0].name : 'No file selected';
+  });
+});
+</script>{% endblock %}

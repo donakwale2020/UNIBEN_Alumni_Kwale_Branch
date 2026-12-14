@@ -1,0 +1,12 @@
+{% extends 'portal/base.html' %}{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>Create Administrator / Superuser Account</h1><p>Create an authorised management login. Password entry is required here.</p></div></section>
+<div class="container py-5"><div class="row justify-content-center"><div class="col-lg-7"><div class="form-shell">
+<div class="alert alert-warning">This form is for staff administration accounts only. Member accounts are created separately from the Create Member Login page. Only an existing Superuser can create another Superuser.</div>
+<form method="post" autocomplete="off">{% csrf_token %}
+<div class="mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" required autocomplete="off"></div>
+<div class="mb-3"><label class="form-label" for="email">Email</label><input class="form-control" id="email" type="email" name="email"></div>
+<div class="mb-3"><label class="form-label" for="account_type">Account Type</label><select class="form-select" id="account_type" name="account_type"><option value="ADMIN">Admin</option>{% if user.is_superuser %}<option value="SUPERUSER">Superuser</option>{% endif %}</select></div>
+<div class="mb-3"><label class="form-label" for="password1">Create Password</label><input class="form-control" id="password1" type="password" name="password1" required autocomplete="new-password"></div>
+<div class="mb-3"><label class="form-label" for="password2">Confirm Password</label><input class="form-control" id="password2" type="password" name="password2" required autocomplete="new-password"></div>
+<button class="btn btn-gold" type="submit">Create Account</button> <a class="btn btn-outline-purple" href="{% url 'content_manager' %}">Cancel</a>
+</form></div></div></div></div>{% endblock %}

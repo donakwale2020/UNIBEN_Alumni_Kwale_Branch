@@ -1,0 +1,41 @@
+{% extends 'portal/base.html' %}
+{% block title %}E-Voting | UNIBEN Alumni Kwale Branch{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-5">
+  <span class="eyebrow">MEMBER PARTICIPATION</span>
+  <h1>Electronic Voting (E-Voting)</h1>
+  <p>View branch elections, approved candidates, voting periods and published results.</p>
+</div></section>
+<div class="container py-5">
+  {% if user.is_staff %}
+  <div class="content-card mb-4">
+    <h3>Election administration</h3>
+    <p>Create elections, set nomination and voting periods, approve candidates and manage election status.</p>
+    <a class="btn btn-gold" href="/admin/portal/alumnielection/">Manage elections</a>
+    <a class="btn btn-outline-purple" href="/admin/portal/electionnomination/">Manage nominations</a>
+  </div>
+  {% endif %}
+  <div class="row g-3">
+  {% for election in elections %}
+    <div class="col-md-6 col-lg-4"><div class="content-card h-100">
+      <span class="eyebrow">{{ election.get_status_display }}</span>
+      <h3 class="mt-2">{{ election.title }}</h3>
+      <p>{{ election.description|truncatewords:28 }}</p>
+      {% if election.nomination_opens or election.nomination_closes %}
+      <p class="small mb-1"><b>Nominations:</b> {{ election.nomination_opens|date:"d M Y, g:i A"|default:"Not specified" }} – {{ election.nomination_closes|date:"d M Y, g:i A"|default:"Not specified" }}</p>
+      {% endif %}
+      {% if election.voting_opens or election.voting_closes %}
+      <p class="small"><b>Voting:</b> {{ election.voting_opens|date:"d M Y, g:i A"|default:"Not specified" }} – {{ election.voting_closes|date:"d M Y, g:i A"|default:"Not specified" }}</p>
+      {% endif %}
+      <a class="btn btn-gold" href="{% url 'election_detail' election.id %}">{% if election.status == "CLOSED" or election.status == "ARCHIVED" %}View results{% else %}View election{% endif %}</a>
+    </div></div>
+  {% empty %}
+    <div class="col-12"><div class="content-card text-center py-5">
+      <h3>No elections have been published</h3>
+      <p>The branch's current and past elections will appear here when the administrator publishes them.</p>
+      {% if user.is_staff %}<a class="btn btn-gold" href="/admin/portal/alumnielection/add/">Create first election</a>{% endif %}
+    </div></div>
+  {% endfor %}
+  </div>
+</div>
+{% endblock %}

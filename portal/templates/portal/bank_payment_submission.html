@@ -1,0 +1,42 @@
+{% extends 'portal/base.html' %}
+{% block title %}Submit Bank / Transfer Payment{% endblock %}
+{% block content %}
+<section class="page-hero">
+  <div class="container py-4">
+    <span class="eyebrow">MEMBER FINANCE</span>
+    <h1 class="h2 mt-2">Submit Bank / Transfer Payment</h1><p class="mb-0">Payment category: <strong>{{ payment_type|title }}</strong></p>
+    <p class="mb-0">Enter the payment details first, then attach your teller, transfer receipt or bank alert for verification.</p>
+  </div>
+</section>
+<div class="container py-5">
+  <div class="payment-form-shell">
+    <div class="payment-form-heading">
+      <span class="payment-icon">₦</span>
+      <div><h2 class="h4 mb-1">Payment information</h2><p class="mb-0">Fields marked <span class="required">*</span> are compulsory.</p></div>
+    </div>
+    <form method="post" enctype="multipart/form-data" class="professional-form">
+      {% csrf_token %}<input type="hidden" name="payment_type" value="{{ payment_type }}">
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="form-section-title">1. Enter payment details</div>
+      <div class="row g-4">
+        <div class="col-md-6"><label class="form-label" for="{{ form.payer_name.id_for_label }}">Name of person who made payment <span class="required">*</span></label>{{ form.payer_name }}{{ form.payer_name.errors }}</div>
+        <div class="col-md-6"><label class="form-label" for="{{ form.payment_date.id_for_label }}">Date payment was made <span class="required">*</span></label>{{ form.payment_date }}{{ form.payment_date.errors }}</div>
+        <div class="col-md-6"><label class="form-label" for="{{ form.amount.id_for_label }}">Amount paid (₦) <span class="required">*</span></label>{{ form.amount }}{{ form.amount.errors }}</div>
+        <div class="col-md-6"><label class="form-label">Contribution activity (if applicable)</label><select class="form-select" name="contribution_activity"><option value="">General payment / existing assessment</option>{% for activity in activities %}<option value="{{activity.id}}" {% if request.GET.activity == activity.id|stringformat:"s" %}selected{% endif %}>{{activity.title}} — minimum ₦{{activity.minimum_amount|floatformat:2}}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label" for="{{ form.assessment.id_for_label }}">Related assessment / payment purpose</label>{{ form.assessment }}{{ form.assessment.errors }}<div class="form-text">Select the assessment this payment is intended to settle, if applicable. Dues are assessed monthly.</div></div>
+        <div class="col-md-6"><label class="form-label" for="months-covered">Number of monthly dues periods</label><select class="form-select" id="months-covered" name="months_covered"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option><option value="36">36 months</option><option value="60">60 months</option></select><div class="form-text">Used when the selected assessment is Annual Dues. The total is calculated using the monthly dues rate.</div></div>
+        <div class="col-12"><label class="form-label" for="{{ form.reference.id_for_label }}">Teller / transfer reference</label>{{ form.reference }}{{ form.reference.errors }}</div>
+      </div>
+      <div class="form-section-title mt-4">2. Attach payment evidence</div>
+      <div class="upload-panel">
+        <label class="form-label" for="{{ form.evidence.id_for_label }}">Upload teller / transfer receipt</label>
+        {{ form.evidence }}{{ form.evidence.errors }}
+        <div class="form-text">Accepted formats: JPG, PNG or PDF. You may upload a clear photograph or PDF receipt.</div>
+      </div>
+      <div class="mt-4"><label class="form-label" for="{{ form.transaction_message.id_for_label }}">Bank alert / transaction message</label>{{ form.transaction_message }}{{ form.transaction_message.errors }}<div class="form-text">You may copy and paste the SMS or transaction notification received from your bank.</div></div>
+      <div class="approval-note mt-4"><strong>Verification notice</strong><p class="mb-0 mt-1">Your submission will remain pending until an authorised branch officer verifies and approves it. It will not be treated as a confirmed payment before approval.</p></div>
+      <div class="form-actions mt-4"><button type="submit" class="btn btn-gold btn-lg">Submit Payment for Verification</button><a class="btn btn-outline-secondary btn-lg" href="{% url 'my_finances' %}">Cancel</a></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

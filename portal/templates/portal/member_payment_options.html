@@ -1,0 +1,33 @@
+{% extends "portal/base.html" %}
+{% block title %}Member Payment Options{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-4">
+<span class="eyebrow">MEMBER FINANCE</span><h1 class="h2 mt-2">Choose Payment Method</h1>
+<p class="mb-0">Select how you wish to pay. Bank/transfer submissions remain available whether or not Paystack is configured.</p>
+</div></section>
+<div class="container py-5">
+<div class="content-card mb-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+<div><h2 class="h4 mb-1">{{ member.full_name }}</h2><span class="text-muted">{{ member.membership_no }}</span></div>
+<a class="btn btn-outline-secondary" href="{% url 'dashboard' %}">Back to Dashboard</a></div></div>
+{% if payment_type == "DUES" or payment_type == "LEVY" %}
+<div class="row g-4">
+<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2>
+<p>Pay into the Association's designated bank account, then submit the teller, transfer receipt or pasted bank alert for verification.</p>
+<a class="btn btn-gold" href="{% url 'submit_bank_payment' %}?type={{ payment_type }}">Continue with Bank / Transfer</a></div></div>
+<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>
+{% if paystack_configured %}<p>Continue to your financial portal to select an available dues or levy assessment and pay securely through Paystack.</p>
+<a class="btn btn-outline-purple" href="{% url 'my_finances' %}">Continue to Paystack</a>
+{% else %}<p>Paystack has not yet been configured. Online payment is temporarily unavailable, but this does not affect bank/transfer submissions or cash payments recorded by authorised officers.</p><span class="badge bg-secondary">Not configured</span>{% endif %}</div></div>
+</div>
+{% elif payment_type == "THRIFT" %}
+<div class="row g-4">
+<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2><p>Upload your teller or receipt, or paste the bank transaction alert. The submission will be sent to the Thrift Committee for approval.</p><a class="btn btn-gold" href="{% url 'thrift_payment_submit' %}?method=BANK">Continue with Bank / Transfer</a></div></div>
+<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>{% if paystack_configured %}<p>Pay your Thrift contribution securely through Paystack.</p><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}?method=ONLINE">Continue to Paystack</a>{% else %}<p>Paystack is not configured. Bank/transfer submissions remain available and can be approved normally.</p><span class="badge bg-secondary">Not configured</span>{% endif %}</div></div>
+</div>
+{% elif payment_type == "LOAN" %}
+<div class="content-card"><h2 class="h4">Thrift Loan Repayment</h2>
+{% for loan in loans %}<div class="border rounded p-3 mb-3"><div class="d-flex flex-wrap justify-content-between gap-2"><div><strong>Loan #{{ loan.pk }}</strong><div class="text-muted">Outstanding: ₦{{ loan.total_outstanding|floatformat:2 }}</div></div><a class="btn btn-gold" href="{% url 'thrift_loan_repay' loan.id %}">Repay Loan</a></div></div>{% empty %}<p>You have no active Thrift loan available for repayment.</p>{% endfor %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'portal/base.html' %}{% block title %}Leadership | UNIBEN Alumni Kwale{% endblock %}{% block content %}
+<section class="page-hero"><div class="container py-5"><span class="eyebrow">LEADERSHIP & CONTINUITY</span><h1>Our Leadership</h1><p class="lead">Recognising those serving today and honouring those who served before.</p></div></section>
+<div class="container py-5">
+<section class="mb-5"><div class="section-head"><span>CURRENT ADMINISTRATION</span><h2>Serving Executive Council</h2></div><div class="row g-3">
+{% for p in executives %}<div class="col-6 col-md-4 col-lg-3"><div class="person-card">{% if p.photograph %}<img src="{{p.photograph.url}}" alt="{{p.name}}">{% else %}<div class="person-placeholder">U</div>{% endif %}<b>{{p.name}}</b><small>{{p.position}}</small>{% if p.term_start_year %}<small class="mt-1">Since {{p.term_start_year}}{% if p.term_end_year %}–{{p.term_end_year}}{% endif %}</small>{% endif %}</div></div>{% empty %}<p>The current Executive Council will be published here.</p>{% endfor %}
+</div></section>
+{% for section_title, officers in leadership_sections %}
+<section class="mb-5"><div class="section-head"><span>LEADERSHIP ARCHIVE</span><h2>{{section_title}}</h2></div><div class="row g-3">
+{% for p in officers %}<div class="col-md-6 col-lg-4"><article class="history-card h-100">{% if p.photograph %}<img src="{{p.photograph.url}}" alt="{{p.name}}">{% else %}<div class="history-avatar">UNIBEN</div>{% endif %}<div class="p-3"><h4>{{p.name}}</h4><b class="service-years">{% if p.year_started %}{{p.year_started}}{% else %}Year not recorded{% endif %} – {% if p.year_ended %}{{p.year_ended}}{% else %}Year not recorded{% endif %}</b>{% if p.biography %}<p class="mt-2 mb-0">{{p.biography}}</p>{% endif %}</div></article></div>{% empty %}<div class="col-12"><div class="empty-history">No records have been entered in this category yet.</div></div>{% endfor %}
+</div></section>
+{% endfor %}
+</div>{% endblock %}

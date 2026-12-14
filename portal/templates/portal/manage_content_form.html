@@ -1,0 +1,24 @@
+{% extends 'portal/base.html' %}
+{% block title %}{{ page_title }} | UNIBEN Alumni Kwale{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>{{ page_title }}</h1><p>Complete the form below. Uploaded content will appear on the public website when marked as published.</p></div></section>
+<div class="container py-5"><div class="row justify-content-center"><div class="col-lg-9">
+<div class="form-shell">
+<form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+  {% for field in form %}
+    <div class="mb-3">
+      {% if field.field.widget.input_type == "checkbox" %}
+        <div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+      {% else %}
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+      {% endif %}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+  {% endfor %}
+  <button class="btn btn-gold" type="submit">{{ submit_label|default:"Save" }}</button>
+  <a class="btn btn-outline-purple ms-2" href="{% url back_url_name|default:'content_manager' %}">Cancel</a>
+</form>
+</div></div></div></div>
+{% endblock %}

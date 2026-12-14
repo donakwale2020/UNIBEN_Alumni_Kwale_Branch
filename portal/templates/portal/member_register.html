@@ -1,0 +1,179 @@
+{% extends 'portal/base.html' %}
+{% block title %}Membership Registration | UNIBEN Alumni Kwale{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-5">
+  <span class="eyebrow">JOIN OUR ALUMNI COMMUNITY</span>
+  <h1>Membership Registration</h1>
+  <p class="lead mb-0">Complete your details to apply for membership of the UNIBEN Alumni Association, Kwale Branch.</p>
+</div></section>
+<div class="container py-5">
+  <div class="form-shell membership-form-shell">
+    <div class="approval-note mb-4">
+      <strong>Membership approval process</strong>
+      <p class="mb-0">Your application will be reviewed by the Chairman and Secretary. Where these officers are unavailable, an authorised Admin or Superuser may complete the approval on their behalf. Membership becomes active after the required approval is recorded.</p>
+    </div>
+    <form method="post" enctype="multipart/form-data" id="membership-registration-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{form.non_field_errors}}</div>{% endif %}
+      <h3 class="form-section-title">Personal Information</h3>
+      <div class="row g-3">
+        <div class="col-md-4"><label for="{{form.surname.id_for_label}}">Surname <span class="required">*</span></label>{{form.surname}}{{form.surname.errors}}</div>
+        <div class="col-md-4"><label for="{{form.other_name.id_for_label}}">Other Name</label>{{form.other_name}}{{form.other_name.errors}}</div>
+        <div class="col-md-4"><label for="{{form.first_name.id_for_label}}">First Name <span class="required">*</span></label>{{form.first_name}}{{form.first_name.errors}}</div>
+        <div class="col-md-6"><label for="{{form.phone.id_for_label}}">Phone Number <span class="required">*</span></label>{{form.phone}}{{form.phone.errors}}<small class="form-text">A valid phone number is compulsory.</small></div>
+        <div class="col-md-6"><label for="{{form.email.id_for_label}}">Email Address</label>{{form.email}}{{form.email.errors}}<small class="form-text">Important for communication, but optional.</small></div>
+        <div class="col-12"><label for="{{form.address.id_for_label}}">Residential Address</label>{{form.address}}{{form.address.errors}}</div>
+        <div class="col-md-6"><label for="{{form.date_of_birth.id_for_label}}">Date of Birth</label>{{form.date_of_birth}}{{form.date_of_birth.errors}}<small class="form-text">The full date is kept for administration. Only day and month may appear in birthday reminders.</small></div>
+      </div>
+
+      <h3 class="form-section-title mt-4">UNIBEN Academic Information</h3>
+      <div class="row g-3">
+        <div class="col-md-4"><label for="{{form.graduation_year.id_for_label}}">Year of Graduation</label>{{form.graduation_year}}{{form.graduation_year.errors}}</div>
+        <div class="col-md-8"><label for="{{form.course_of_study.id_for_label}}">Course of Study</label>{{form.course_of_study}}{{form.course_of_study.errors}}</div>
+        <div class="col-md-6"><label for="{{form.certificate_obtained.id_for_label}}">Certificate Obtained</label>{{form.certificate_obtained}}{{form.certificate_obtained.errors}}</div>
+        <div class="col-md-6" id="certificate-other-wrap"><label for="{{form.certificate_other.id_for_label}}">Specify Other Certificate</label>{{form.certificate_other}}{{form.certificate_other.errors}}</div>
+      </div>
+
+      <h3 class="form-section-title mt-4">State and Local Government of Origin</h3>
+      <div class="row g-3">
+        <div class="col-md-6"><label for="{{form.state_of_origin.id_for_label}}">State of Origin</label>{{form.state_of_origin}}{{form.state_of_origin.errors}}</div>
+        <div class="col-md-6"><label for="{{form.lga_of_origin.id_for_label}}">Local Government Area</label>{{form.lga_of_origin}}{{form.lga_of_origin.errors}}</div>
+      </div>
+
+      <h3 class="form-section-title mt-4">Passport Photograph</h3>
+      <p class="form-text">Upload an existing passport or use the camera on your phone or computer. On a phone, the photo picker may offer the option to take a new photograph.</p>
+      <div class="row g-3 align-items-start">
+        <div class="col-md-7">
+          <label for="{{form.photograph.id_for_label}}">Choose or take passport photograph</label>
+          {{form.photograph}}{{form.photograph.errors}}
+          <div class="camera-actions mt-2">
+            <button type="button" class="btn btn-outline-purple btn-sm" id="start-camera">Use computer camera</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="take-photo" disabled>Capture photo</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="stop-camera" disabled>Stop camera</button>
+          </div>
+          <video id="camera-preview" autoplay playsinline class="camera-preview d-none"></video>
+          <canvas id="photo-canvas" class="d-none"></canvas>
+          <div id="camera-message" class="form-text mt-2" aria-live="polite"></div>
+        </div>
+        <div class="col-md-5">
+          <div class="passport-preview-wrap"><img id="passport-preview" alt="Passport preview" class="passport-preview d-none"><div id="passport-placeholder">Passport preview</div></div>
+        </div>
+      </div>
+
+      <div class="consent-panel mt-4">
+        <div class="form-check mb-2">{{form.birthday_reminder_visible}}<label class="form-check-label" for="{{form.birthday_reminder_visible.id_for_label}}">I consent to my birthday reminder being shown to members, displaying day and month only.</label></div>
+        <div class="form-check">{{form.consent_to_contact}}<label class="form-check-label" for="{{form.consent_to_contact.id_for_label}}">I consent to be contacted by the Kwale Branch about alumni activities and membership matters.</label></div>
+      </div>
+      <button type="submit" class="btn btn-gold btn-lg mt-4">Submit Membership Application</button>
+    </form>
+    <small class="d-block mt-3">Your personal information will be used for branch administration. Your date of birth will not be displayed in full in public birthday reminders.</small>
+  </div>
+
+  <section class="mt-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div><h2 class="h4 mb-1">Registered Members</h2><p class="text-muted mb-0">Showing the first 100 member records, with the newest registrations first.</p></div>
+      <span class="badge bg-secondary">{{ registered_members|length }} records</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-striped table-hover align-middle">
+        <thead><tr><th>S/N</th><th>Membership No.</th><th>Member Name</th><th>Status</th><th>Date Registered</th>{% if user.is_authenticated and approval_access %}<th>Action</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for member in registered_members %}
+          <tr><td>{{ forloop.counter }}</td><td>{{ member.membership_no|default:"Pending" }}</td><td>{{ member.full_name }}</td><td>{{ member.get_status_display|default:member.status }}</td><td>{{ member.joined_at|date:"d M Y" }}</td>{% if user.is_authenticated and approval_access %}<td>{% if member.status == "PENDING" %}<form method="post" action="{% url 'approve_member_registration' member.pk %}" class="d-inline" onsubmit="return confirm('Approve and activate membership for {{ member.full_name|escapejs }}?');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success">Approve</button></form>{% else %}<span class="text-success small">No action required</span>{% endif %}</td>{% endif %}</tr>
+        {% empty %}<tr><td colspan="{% if user.is_authenticated and approval_access %}6{% else %}5{% endif %}" class="text-center text-muted">No registration records are available yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+{{ state_lgas|json_script:"state-lga-data" }}
+<script>
+(function(){
+  const stateSelect = document.getElementById("id_state_of_origin");
+  const lgaSelect = document.getElementById("id_lga_of_origin");
+  const locationData = JSON.parse(document.getElementById("state-lga-data").textContent);
+  const existingLga = lgaSelect.value;
+  function populateLgas(selected) {
+    const state = stateSelect.value;
+    lgaSelect.innerHTML = "";
+    const first = document.createElement("option");
+    first.value = ""; first.textContent = state ? "Select Local Government Area" : "Select state first";
+    lgaSelect.appendChild(first);
+    (locationData[state] || "").split("|").filter(Boolean).forEach(function(name){
+      const option = document.createElement("option");
+      option.value = name; option.textContent = name;
+      if (name === selected) option.selected = true;
+      lgaSelect.appendChild(option);
+    });
+    lgaSelect.disabled = !state;
+  }
+  stateSelect.addEventListener("change", function(){ populateLgas(""); });
+  populateLgas(existingLga);
+
+  const cert = document.getElementById("id_certificate_obtained");
+  const otherWrap = document.getElementById("certificate-other-wrap");
+  const otherInput = document.getElementById("id_certificate_other");
+  function toggleOther(){
+    const show = cert.value === "OTHER";
+    otherWrap.style.display = show ? "" : "none";
+    otherInput.required = show;
+    if (!show) otherInput.value = "";
+  }
+  cert.addEventListener("change", toggleOther); toggleOther();
+
+  const fileInput = document.getElementById("id_photograph");
+  const preview = document.getElementById("passport-preview");
+  const placeholder = document.getElementById("passport-placeholder");
+  const video = document.getElementById("camera-preview");
+  const canvas = document.getElementById("photo-canvas");
+  const message = document.getElementById("camera-message");
+  const start = document.getElementById("start-camera");
+  const capture = document.getElementById("take-photo");
+  const stop = document.getElementById("stop-camera");
+  let stream = null;
+  function showPreview(src){ preview.src = src; preview.classList.remove("d-none"); placeholder.classList.add("d-none"); }
+  fileInput.addEventListener("change", function(){
+    const file = fileInput.files && fileInput.files[0];
+    if (file && file.type.startsWith("image/")) showPreview(URL.createObjectURL(file));
+  });
+  start.addEventListener("click", async function(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      message.textContent = "Camera access is unavailable in this browser. Use the upload control; on mobile it may offer Take Photo.";
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}, audio:false});
+      video.srcObject = stream; video.classList.remove("d-none");
+      capture.disabled = false; stop.disabled = false; start.disabled = true;
+      message.textContent = "Camera ready. Position your face and select Capture photo.";
+    } catch (err) {
+      message.textContent = "Camera permission was not granted or the camera is unavailable. You can still upload a passport photograph.";
+    }
+  });
+  capture.addEventListener("click", function(){
+    if (!stream) return;
+    const track = stream.getVideoTracks()[0];
+    const settings = track.getSettings();
+    const width = settings.width || video.videoWidth || 640;
+    const height = settings.height || video.videoHeight || 480;
+    canvas.width = width; canvas.height = height;
+    canvas.getContext("2d").drawImage(video, 0, 0, width, height);
+    canvas.toBlob(function(blob){
+      if (!blob) { message.textContent = "Unable to capture image. Please try again."; return; }
+      const file = new File([blob], "uniben-alumni-passport.jpg", {type:"image/jpeg"});
+      const transfer = new DataTransfer(); transfer.items.add(file); fileInput.files = transfer.files;
+      showPreview(URL.createObjectURL(blob));
+      message.textContent = "Passport photograph captured. It will be uploaded with your application.";
+    }, "image/jpeg", 0.9);
+  });
+  function stopCamera(){
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null; video.srcObject = null; video.classList.add("d-none");
+    capture.disabled = true; stop.disabled = true; start.disabled = false;
+  }
+  stop.addEventListener("click", stopCamera);
+  window.addEventListener("beforeunload", stopCamera);
+})();
+</script>
+{% endblock %}

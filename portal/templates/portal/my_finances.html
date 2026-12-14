@@ -1,0 +1,39 @@
+{% extends 'portal/base.html' %}{% block content %}
+<section class="page-hero"><div class="container py-5"><h1>My Financial Portal</h1><p>Monthly dues, special contributions, thrift savings and loan repayments in one member finance view.</p></div></section>
+<div class="container py-5">
+<div class="content-card mb-4"><h3>{{member.full_name}}</h3><p>Membership number: {{member.membership_no}}</p><small>Only your own assessments and transactions are displayed here.</small></div>
+<div class="content-card mb-4">
+<h3>Make a Payment or Upload Bank/Transfer Receipt</h3>
+<p>Use this personal payment dashboard to pay your association dues and approved contributions. You may pay online through the secure payment gateway, or transfer/deposit directly into the Association bank account and submit your teller, transfer receipt or bank alert for verification.</p>
+<div class="d-flex flex-wrap gap-2">
+<a class="btn btn-gold" href="#association-contributions">Pay Online</a>
+<a class="btn btn-outline-purple" href="{% url 'submit_bank_payment' %}">Bank / Transfer – Upload Receipt</a>
+</div>
+<p class="small text-muted mt-2 mb-0">Payments submitted by bank/transfer remain pending until an authorised officer verifies them. Your payment records and approved receipts are displayed below and are visible only to you and authorised finance officers.</p>
+</div>
+<p class='mb-4'>{% if thrift_member and thrift_member.status == "ACTIVE" %}<a class='btn btn-outline-purple' href='{% url "thrift_payment_submit" %}'>Make Thrift Contribution</a>{% else %}<a class='btn btn-outline-purple' href='{% url "thrift_join" %}'>Register for Thrift Scheme</a>{% endif %}</p><h2 id="association-contributions">Association Contributions and Activities</h2>
+<div class="row g-3 mb-4">{% for activity in activities %}<div class="col-lg-6"><div class="content-card h-100"><h4>{{activity.title}}</h4><p>{{activity.get_contribution_type_display}} · Financial year {{activity.financial_year}}</p>{% if activity.description %}<p>{{activity.description}}</p>{% endif %}<p><strong>{% if activity.contribution_type == "DUES" %}Minimum per month: ₦{{activity.minimum_amount|floatformat:2}}{% else %}Minimum: ₦{{activity.minimum_amount|floatformat:2}}{% endif %}</strong>{% if activity.due_date %} · Due {{activity.due_date|date:"d M Y"}}{% endif %}</p><form method="post" action="{% url 'start_contribution_payment' activity.id %}" class="d-flex flex-wrap gap-2">{% csrf_token %}{% if activity.contribution_type == "DUES" %}<select name="months_covered" class="form-select dues-months" style="max-width:135px"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option><option value="36">36 months</option></select>{% endif %}<input class="form-control activity-amount" style="max-width:190px" type="number" name="amount" min="{{activity.minimum_amount}}" data-monthly-min="{{activity.minimum_amount}}" step="0.01" value="{{activity.minimum_amount}}" required aria-label="Amount to pay"><button class="btn btn-gold" type="submit">Pay Online</button></form><a class="btn btn-outline-purple mt-2" href="{% url 'submit_bank_payment' %}?activity={{activity.id}}">Bank / Transfer / Upload Receipt</a></div></div>{% empty %}<div class="col-12"><div class="content-card">There are no active contribution activities at present.</div></div>{% endfor %}</div>
+<h2>My Assessments</h2><div class="table-responsive content-card"><table class="table align-middle"><thead><tr><th>Type</th><th>Description</th><th>Session</th><th>Amount</th><th>Action</th></tr></thead><tbody>
+{% for a in assessments %}<tr><td>{{a.get_assessment_type_display}}</td><td>{{a.description}}</td><td>{{a.session}}</td><td>{% if a.assessment_type == "DUES" %}₦{{a.amount|floatformat:2}} / month{% else %}₦{{a.amount|floatformat:2}}{% endif %}</td><td>{% if a.assessment_type == "DUES" %}<form method="post" action="{% url 'start_payment' a.id %}" class="d-flex gap-2 align-items-center">{% csrf_token %}<select name="months_covered" class="form-select form-select-sm" style="max-width:125px" aria-label="Months of dues"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option><option value="36">36 months</option></select><button class="btn btn-sm btn-gold" type="submit">Pay online</button></form>{% else %}<a class="btn btn-sm btn-gold" href="{% url 'start_payment' a.id %}">Pay online</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No assessments have been assigned to your account yet.</td></tr>{% endfor %}
+</tbody></table></div>
+<h2 class="mt-5">Thrift and Loan Repayments</h2>
+{% for loan in member_loans %}<div class="content-card mb-3"><h4>Loan repayment – {{loan.borrower_name}}</h4><p>Outstanding: ₦{{loan.total_outstanding|floatformat:2}}</p><a class="btn btn-gold" href="{% url 'thrift_loan_repay' loan.id %}">Make Loan Repayment</a></div>{% endfor %}
+<div class="table-responsive content-card mb-4"><h4>My Thrift Payments</h4><table class="table"><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Status</th><th>Receipt</th></tr></thead><tbody>{% for p in thrift_payments %}<tr><td>{{p.payment_date|date:"d M Y"}}</td><td>₦{{p.amount|floatformat:2}}</td><td>{{p.get_method_display}}</td><td>{{p.get_status_display}}</td><td>{% if p.status == "APPROVED" %}<a href="{% url 'thrift_payment_receipt' p.id %}">Download PDF</a>{% else %}Pending approval{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No thrift payments found.</td></tr>{% endfor %}</tbody></table></div>
+<div class="table-responsive content-card mb-4"><h4>My Loan Repayments</h4><table class="table"><thead><tr><th>Date</th><th>Loan</th><th>Total</th><th>Status</th><th>Receipt</th></tr></thead><tbody>{% for r in loan_repayments %}<tr><td>{{r.paid_on|date:"d M Y"}}</td><td>{{r.loan.borrower_name}}</td><td>₦{{r.principal_paid|add:r.interest_paid|floatformat:2}}</td><td>{{r.get_status_display}}</td><td>{% if r.status == "APPROVED" %}<a href="{% url 'loan_repayment_receipt' r.id %}">Download PDF</a>{% else %}Pending approval{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No loan repayments found.</td></tr>{% endfor %}</tbody></table></div>
+<h2 class="mt-5">Payment History</h2><div class="table-responsive content-card"><table class="table"><thead><tr><th>Date</th><th>Reference</th><th>Amount</th><th>Status</th><th>Method</th><th>Dues period</th><th>Receipt / Status</th></tr></thead><tbody>{% for p in payments %}<tr><td>{{p.created_at|date:"d M Y"}}</td><td>{{p.reference}}</td><td>₦{{p.amount|floatformat:2}}</td><td>{{p.get_status_display}}</td><td>{{p.get_payment_method_display}}</td><td>{% if p.coverage_start and p.coverage_end %}{{p.coverage_start|date:"M Y"}} – {{p.coverage_end|date:"M Y"}}{% else %}—{% endif %}</td><td>{% if p.status == "SUCCESS" or p.status == "MANUAL" %}<a href="{% url 'payment_receipt' p.id %}" target="_blank">View / Print Receipt</a> · <a href="{% url 'payment_receipt' p.id %}?format=pdf">PDF</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="7">No transactions yet.</td></tr>{% endfor %}</tbody></table></div>
+</div>{% endblock %}{% block extra_js %}<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('form').forEach(function (form) {
+    const months = form.querySelector('.dues-months');
+    const amount = form.querySelector('.activity-amount');
+    if (!months || !amount) return;
+    const update = function () {
+      const minimum = Number(amount.dataset.monthlyMin || 0) * Number(months.value || 1);
+      amount.min = minimum.toFixed(2);
+      if (Number(amount.value || 0) < minimum) amount.value = minimum.toFixed(2);
+    };
+    months.addEventListener('change', update);
+    update();
+  });
+});
+</script>{% endblock %}

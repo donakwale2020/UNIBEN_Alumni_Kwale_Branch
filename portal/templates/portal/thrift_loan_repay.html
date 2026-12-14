@@ -1,0 +1,13 @@
+{% extends 'portal/base.html' %}{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>Loan Repayment</h1><p>Any active Association member may submit a repayment for this loan using Paystack, bank/transfer or cash.</p></div></section>
+<div class="container py-5"><div class="content-card"><h3>{{loan.borrower_name}}</h3><p>Principal outstanding: ₦{{loan.principal_balance|floatformat:2}} · Interest outstanding: ₦{{loan.interest_due|floatformat:2}}</p>
+<form method="post" enctype="multipart/form-data" class="row g-3">{% csrf_token %}
+<div class="col-md-4"><label class="form-label">Principal payment (₦)</label><input class="form-control" type="number" min="0" max="{{loan.principal_balance}}" step=".01" name="principal_paid" value="0" required></div>
+<div class="col-md-4"><label class="form-label">Interest payment (₦)</label><input class="form-control" type="number" min="0" max="{{loan.interest_due}}" step=".01" name="interest_paid" value="0" required></div>
+<div class="col-md-4"><label class="form-label">Payment date</label><input class="form-control" type="date" name="paid_on" value="{{today|date:'Y-m-d'}}" required></div>
+<div class="col-md-6"><label class="form-label">Payment method</label><select class="form-select" name="method"><option value="ONLINE">Online payment (Paystack)</option><option value="BANK">Bank / Transfer</option><option value="CASH">Cash paid to authorised Thrift officer</option></select></div>
+<div class="col-md-6"><label class="form-label">Name of person making payment</label><input class="form-control" name="payer_name" value="{{member.full_name}}" required></div>
+<div class="col-md-6"><label class="form-label">Bank reference (if applicable)</label><input class="form-control" name="reference"></div>
+<div class="col-md-6"><label class="form-label">Upload receipt / evidence</label><input class="form-control" type="file" name="evidence" accept=".jpg,.jpeg,.png,.pdf"></div>
+<div class="col-12"><label class="form-label">Bank alert / transaction message</label><textarea class="form-control" name="transaction_message" rows="3"></textarea></div>
+<div class="col-12"><div class="alert alert-info">Bank/transfer and cash repayments remain pending until approved by the Thrift Committee Chairman and Secretary. Online payments are verified through Paystack. The loan balance is updated only after confirmation.</div><button class="btn btn-gold">Submit Repayment</button></div></form></div></div>{% endblock %}
