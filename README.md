@@ -217,3 +217,4 @@ Thrift is a separate financial subsystem and is no longer created or collected t
 - **General finance separation:** Thrift transactions are stored in dedicated thrift tables. They do not appear as general Association dues/levy assessments, receipts or financial report totals.
 
 Before going live, set the Paystack keys in the environment, test with Paystack test keys, appoint the committee roles, set the share value and rates, and take a database backup. Run the local build/migration process or deploy the image so Django creates the new thrift tables. Test the arrears allocation, dual approval, member/non-member loan rates, second-Sunday compounding and dividend cut-off using test records before using real funds.
+"# UNIBEN_Alumni_Kwale_Branch" 
