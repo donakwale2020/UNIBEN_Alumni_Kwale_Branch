@@ -6,9 +6,49 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-key")
-DEBUG = os.getenv("DEBUG", "True").lower() == "true"
-ALLOWED_HOSTS = [x.strip() for x in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if x.strip()]
-CSRF_TRUSTED_ORIGINS = [x.strip() for x in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if x.strip()]
+# Railway terminates HTTPS at its proxy. Default DEBUG to False on Railway,
+# while retaining the convenient local-development default outside Railway.
+_is_railway = bool(os.getenv("RAILWAY_PUBLIC_DOMAIN") or os.getenv("RAILWAY_ENVIRONMENT"))
+DEBUG = os.getenv("DEBUG", "False" if _is_railway else "True").strip().lower() == "true"
+
+# Include Railway's assigned public hostname automatically. The explicit
+# ALLOWED_HOSTS setting remains supported for custom domains and local hosts.
+ALLOWED_HOSTS = [
+    x.strip() for x in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    if x.strip()
+]
+_railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+if _railway_domain:
+    _railway_host = _railway_domain.split(":", 1)[0].removeprefix("https://").removeprefix("http://").strip("/")
+    if _railway_host and _railway_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_railway_host)
+
+# Django 5 requires scheme-qualified trusted origins. Accept either full URLs
+# or bare hostnames in the environment variable, and add Railway's own domain.
+CSRF_TRUSTED_ORIGINS = []
+for _origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(","):
+    _origin = _origin.strip().rstrip("/")
+    if not _origin:
+        continue
+    if not _origin.startswith(("http://", "https://")):
+        _origin = "https://" + _origin
+    if _origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_origin)
+if _railway_domain:
+    _railway_origin = _railway_domain.strip().rstrip("/")
+    if not _railway_origin.startswith(("http://", "https://")):
+        _railway_origin = "https://" + _railway_origin
+    if _railway_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_railway_origin)
+
+# Honour the original HTTPS scheme forwarded by Railway so Django's CSRF,
+# secure-cookie and request-security checks work behind its TLS proxy.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SAMESITE = "Lax"
 
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
