@@ -6,10 +6,11 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-key")
-# Railway terminates HTTPS at its proxy. Default DEBUG to False on Railway,
-# while retaining the convenient local-development default outside Railway.
+# Railway terminates HTTPS at its proxy. Never expose Django's debug page
+# in a Railway deployment, even if an old Railway variable still says DEBUG=True.
+# Outside Railway, DEBUG remains configurable for local development.
 _is_railway = bool(os.getenv("RAILWAY_PUBLIC_DOMAIN") or os.getenv("RAILWAY_ENVIRONMENT"))
-DEBUG = os.getenv("DEBUG", "False" if _is_railway else "True").strip().lower() == "true"
+DEBUG = False if _is_railway else os.getenv("DEBUG", "True").strip().lower() == "true"
 
 # Include Railway's assigned public hostname automatically. The explicit
 # ALLOWED_HOSTS setting remains supported for custom domains and local hosts.
@@ -136,6 +137,9 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# Use the actual login route defined in portal/urls.py. Without LOGIN_URL,
+# Django defaults to /accounts/login/, which is not this project's login path.
+LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "home"
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
