@@ -40,19 +40,47 @@ TEMPLATES = [{
     ]},
 }]
 WSGI_APPLICATION = "config.wsgi.application"
-DATABASE_URL = os.getenv("DATABASE_URL")
-if DATABASE_URL:
-    DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
-else:
+# Prefer explicitly configured MySQL host/port variables when supplied.
+# This is important for Railway's public TCP proxy (for example,
+# iriguchi.proxy.rlwy.net:52214). DATABASE_URL is used only when no
+# explicit host is configured, so a stale URL cannot silently override them.
+_db_host = os.getenv("DB_HOST") or os.getenv("MYSQLHOST")
+_db_port_raw = os.getenv("DB_PORT") or os.getenv("MYSQLPORT")
+if _db_host:
+    _db_port_raw = _db_port_raw or "3306"
+    try:
+        _db_port = int(_db_port_raw)
+    except (TypeError, ValueError):
+        raise RuntimeError(
+            f"Invalid database port {_db_port_raw!r}. Set DB_PORT (or MYSQLPORT) "
+            "to the numeric MySQL port, not the web application's PORT."
+        )
+    if not 1 <= _db_port <= 65535:
+        raise RuntimeError(f"Database port {_db_port} is outside the valid range 1-65535.")
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.mysql",
-        "NAME": os.getenv("DB_NAME", "uniben_alumni_kwale"),
-        "USER": os.getenv("DB_USER", "root"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "HOST": os.getenv("DB_HOST", "127.0.0.1"),
-        "PORT": os.getenv("DB_PORT", "3307"),
+        "NAME": os.getenv("DB_NAME") or os.getenv("MYSQLDATABASE", "uniben_alumni_kwale"),
+        "USER": os.getenv("DB_USER") or os.getenv("MYSQLUSER", "root"),
+        "PASSWORD": os.getenv("DB_PASSWORD") or os.getenv("MYSQLPASSWORD", ""),
+        "HOST": _db_host,
+        "PORT": _db_port,
         "OPTIONS": {"charset": "utf8mb4"},
+        "CONN_MAX_AGE": 600,
     }}
+else:
+    DATABASE_URL = os.getenv("DATABASE_URL")
+    if DATABASE_URL:
+        DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+    else:
+        DATABASES = {"default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": os.getenv("DB_NAME", "uniben_alumni_kwale"),
+            "USER": os.getenv("DB_USER", "root"),
+            "PASSWORD": os.getenv("DB_PASSWORD", ""),
+            "HOST": "127.0.0.1",
+            "PORT": 3307,
+            "OPTIONS": {"charset": "utf8mb4"},
+        }}
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
