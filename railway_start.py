@@ -16,13 +16,14 @@ def main():
         raise SystemExit(f"Invalid Railway PORT value {port}. Expected 1-65535.")
 
     management_commands = [
-        [sys.executable, "manage.py", "migrate", "--noinput"],
+        [sys.executable, "manage.py", "migrate", "--fake-initial", "--noinput"],
         [sys.executable, "manage.py", "ensure_member_registration_schema"],
         [sys.executable, "manage.py", "ensure_admin_group"],
         [sys.executable, "manage.py", "ensure_site_settings_schema"],
         [sys.executable, "manage.py", "ensure_thrift_schema"],
     ]
     for command in management_commands:
+        print("Running:", " ".join(command), flush=True)
         subprocess.run(command, check=True)
 
     # Pass the numeric port as an argument; never hand the literal "$PORT"
