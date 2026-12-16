@@ -217,4 +217,11 @@ Thrift is a separate financial subsystem and is no longer created or collected t
 - **General finance separation:** Thrift transactions are stored in dedicated thrift tables. They do not appear as general Association dues/levy assessments, receipts or financial report totals.
 
 Before going live, set the Paystack keys in the environment, test with Paystack test keys, appoint the committee roles, set the share value and rates, and take a database backup. Run the local build/migration process or deploy the image so Django creates the new thrift tables. Test the arrears allocation, dual approval, member/non-member loan rates, second-Sunday compounding and dividend cut-off using test records before using real funds.
-"# UNIBEN_Alumni_Kwale_Branch" 
+
+
+## 8. GitHub, Railway and database deployment (Windows)
+
+- Run `push_to_github.bat` to push this existing project to its configured GitHub `origin`. The script preserves the existing repository URL and branch identity; it does not rename the repository.
+- Run `deploy_railway.bat` to deploy to the existing Railway project using the Railway account already signed in on that computer. If this folder is not linked, select the existing project when prompted. Do not choose a new project. The script does not rename the Railway project or service.
+- Run `deploy_uniben_table_to_railway.bat` to copy the `uniben_alumni_table` table from local MariaDB to the already-existing Railway MySQL database. Enter the connection details when prompted. Passwords are hidden and are not saved. The destination database must already exist.
+- Choose **Replace** to replace records in that one destination table, or **Append** to add records. Review the destination database and table carefully before confirming. Keep a database backup before replacing production records.

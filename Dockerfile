@@ -5,8 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc default-lib
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-# Generate the initial/updated app migration from the checked-in models.
-RUN python manage.py makemigrations portal --noinput
+# Collect static assets during image build. Database migrations and schema
+# preparation run at container startup, when Railway runtime variables exist.
 RUN python manage.py collectstatic --noinput
-# Apply migrations on every release; Django records applied migrations and skips them on later starts.
-CMD ["sh","-c","python manage.py migrate --noinput && python manage.py ensure_member_registration_schema && python manage.py ensure_admin_group && python manage.py ensure_site_settings_schema && python manage.py ensure_thrift_schema && gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000}"]
+CMD ["python", "railway_start.py"]

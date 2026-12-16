@@ -1,5 +1,4 @@
 Django==5.2.19
-mysqlclient==2.2.7
 dj-database-url==2.3.0
 PyMySQL==1.1.1
 Pillow==11.1.0
