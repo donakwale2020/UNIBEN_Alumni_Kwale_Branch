@@ -45,99 +45,98 @@ class MemberAdmin(AuditAdminMixin, admin.ModelAdmin):
     )
 
     @staticmethod
-    def _is_admin_or_superuser(user):
+    def _normalised_groups(user):
+        return {
+            " ".join(name.lower().replace("_", " ").replace("-", " ").split())
+            for name in user.groups.values_list("name", flat=True)
+        }
+
+    @classmethod
+    def _is_admin_or_superuser(cls, user):
         if user.is_superuser:
             return True
-        for group_name in user.groups.values_list("name", flat=True):
-            normalized = " ".join(group_name.lower().replace("_", " ").replace("-", " ").split())
-            if "admin" in normalized or "superuser" in normalized or "super user" in normalized:
-                return True
-        return False
+        return any(
+            "admin" in name or "superuser" in name or "super user" in name
+            for name in cls._normalised_groups(user)
+        )
 
     @classmethod
     def _is_secretary(cls, user):
-        return cls._is_admin_or_superuser(user) or user.groups.filter(name__iexact="Secretary").exists()
+        return cls._is_admin_or_superuser(user) or "secretary" in cls._normalised_groups(user)
 
     @classmethod
     def _is_chairman(cls, user):
-        return cls._is_admin_or_superuser(user) or user.groups.filter(name__iexact="Chairman").exists()
+        return cls._is_admin_or_superuser(user) or "chairman" in cls._normalised_groups(user)
 
     @staticmethod
-    def _activate_if_fully_approved(member):
-        if member.secretary_approved and member.chairman_approved:
-            if not member.membership_no:
-                member.membership_no = f"KWL-{member.pk:05d}"
-            member.status = "ACTIVE"
-        else:
-            member.status = "PENDING"
-        member.save()
+    def _approve_member(member, actor):
+        """A single authorised officer approval activates the membership."""
+        now = timezone.now()
+        # Record the single decision against both legacy approval columns so
+        # older reports and compatibility checks also recognise it as complete.
+        member.chairman_approved = True
+        member.chairman_approved_by = actor
+        member.chairman_approved_at = now
+        member.secretary_approved = True
+        member.secretary_approved_by = actor
+        member.secretary_approved_at = now
+        if not member.membership_no:
+            member.membership_no = f"UBAAKW{member.pk:03d}"
+        member.status = "ACTIVE"
+        member.save(update_fields=[
+            "chairman_approved", "chairman_approved_by", "chairman_approved_at",
+            "secretary_approved", "secretary_approved_by", "secretary_approved_at",
+            "membership_no", "status",
+        ])
 
-    @admin.action(description="Admin/Superuser: fully approve selected membership applications")
+    @admin.action(description="Admin/Superuser: approve and activate selected membership applications")
     def admin_approve_selected(self, request, queryset):
         if not self._is_admin_or_superuser(request.user):
-            self.message_user(request, "Only Admin or Superuser can use full membership approval.", level=messages.ERROR)
+            self.message_user(request, "Only Admin or Superuser can use this approval action.", level=messages.ERROR)
             return
         approved = 0
         with transaction.atomic():
             for member in queryset.filter(status__in=["PENDING", "ACTIVE"]):
-                member.secretary_approved = True
-                member.secretary_approved_by = request.user
-                member.secretary_approved_at = timezone.now()
-                member.chairman_approved = True
-                member.chairman_approved_by = request.user
-                member.chairman_approved_at = timezone.now()
-                if not member.membership_no:
-                    member.membership_no = f"KWL-{member.pk:05d}"
-                member.status = "ACTIVE"
-                member.save()
+                self._approve_member(member, request.user)
                 AuditTrail.objects.create(actor=request.user, action="ADMIN_FULL_APPROVE",
                     model_name="Member", object_id=str(member.pk),
-                    description=f"Admin/Superuser fully approved membership application for {member.full_name} on behalf of Chairman and Secretary.")
+                    description=f"Membership for {member.full_name} approved and activated by Admin/Superuser.")
                 approved += 1
-        self.message_user(request, f"{approved} membership application(s) fully approved and activated.", level=messages.SUCCESS)
+        self.message_user(request, f"{approved} membership application(s) approved and activated.", level=messages.SUCCESS)
 
-    @admin.action(description="Secretary: approve selected applications (select one for individual approval)")
+    @admin.action(description="Secretary: approve and activate selected membership applications")
     def secretary_approve_selected(self, request, queryset):
         if not self._is_secretary(request.user):
-            self.message_user(request, "Only the Secretary, Admin or Superuser can give Secretary approval.", level=messages.ERROR)
+            self.message_user(request, "Only Secretary, Admin or Superuser can use this approval action.", level=messages.ERROR)
             return
-        count = 0
+        approved = 0
         with transaction.atomic():
             for member in queryset.filter(status__in=["PENDING", "ACTIVE"]):
-                member.secretary_approved = True
-                member.secretary_approved_by = request.user
-                member.secretary_approved_at = timezone.now()
-                self._activate_if_fully_approved(member)
+                self._approve_member(member, request.user)
                 AuditTrail.objects.create(actor=request.user, action="SECRETARY_APPROVE",
                     model_name="Member", object_id=str(member.pk),
-                    description=f"Secretary approval recorded for {member.full_name}.")
-                count += 1
-        self.message_user(request, f"Secretary approval recorded for {count} application(s). Chairman approval is still required before activation.", level=messages.SUCCESS)
+                    description=f"Membership for {member.full_name} approved and activated by Secretary/authorised administrator.")
+                approved += 1
+        self.message_user(request, f"{approved} membership application(s) approved and activated.", level=messages.SUCCESS)
 
-    @admin.action(description="Chairman: approve selected applications (select one for individual approval)")
+    @admin.action(description="Chairman: approve and activate selected membership applications")
     def chairman_approve_selected(self, request, queryset):
         if not self._is_chairman(request.user):
-            self.message_user(request, "Only the Chairman, Admin or Superuser can give Chairman approval.", level=messages.ERROR)
+            self.message_user(request, "Only Chairman, Admin or Superuser can use this approval action.", level=messages.ERROR)
             return
-        approved = skipped = 0
+        approved = 0
         with transaction.atomic():
             for member in queryset.filter(status__in=["PENDING", "ACTIVE"]):
-                if not member.secretary_approved:
-                    skipped += 1
-                    continue
-                member.chairman_approved = True
-                member.chairman_approved_by = request.user
-                member.chairman_approved_at = timezone.now()
-                self._activate_if_fully_approved(member)
+                self._approve_member(member, request.user)
                 AuditTrail.objects.create(actor=request.user, action="CHAIRMAN_APPROVE",
                     model_name="Member", object_id=str(member.pk),
-                    description=f"Chairman approval recorded for {member.full_name}.")
+                    description=f"Membership for {member.full_name} approved and activated by Chairman/authorised administrator.")
                 approved += 1
-        self.message_user(request, f"Chairman approval recorded for {approved} application(s); {skipped} skipped because Secretary approval is outstanding.", level=messages.SUCCESS)
+        self.message_user(request, f"{approved} membership application(s) approved and activated.", level=messages.SUCCESS)
 
     def save_model(self, request, obj, form, change):
-        # Approval flags cannot be altered by editing checkboxes in the ordinary
-        # member form. They are changed only through the role-checked actions.
+        # Approval flags cannot be altered through the ordinary edit form.
+        # Preserve ACTIVE status for previously approved legacy records.
         if change:
             previous = Member.objects.get(pk=obj.pk)
             obj.secretary_approved = previous.secretary_approved
@@ -146,8 +145,18 @@ class MemberAdmin(AuditAdminMixin, admin.ModelAdmin):
             obj.chairman_approved = previous.chairman_approved
             obj.chairman_approved_by = previous.chairman_approved_by
             obj.chairman_approved_at = previous.chairman_approved_at
-            if previous.status == "ACTIVE" and not (obj.secretary_approved and obj.chairman_approved):
-                obj.status = "PENDING"
+            previously_approved = (
+                previous.status == "ACTIVE"
+                or previous.secretary_approved
+                or previous.chairman_approved
+                or previous.secretary_approved_by_id is not None
+                or previous.chairman_approved_by_id is not None
+            )
+            if previously_approved:
+                # Never let an ordinary profile edit undo a recorded approval.
+                obj.status = "ACTIVE"
+            elif previous.status in ("PENDING", "SUSPENDED", "DECLINED"):
+                obj.status = previous.status
         super().save_model(request, obj, form, change)
 
 @admin.register(Executive)

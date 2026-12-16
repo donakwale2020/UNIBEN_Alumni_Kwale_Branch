@@ -154,6 +154,62 @@ def _is_system_admin(user):
             return True
     return False
 
+def _normalised_group_names(user):
+    """Return case/spacing-insensitive group labels for legacy role names."""
+    if not user.is_authenticated:
+        return set()
+    return {
+        " ".join(name.lower().replace("_", " ").replace("-", " ").split())
+        for name in user.groups.values_list("name", flat=True)
+    }
+
+def _is_membership_approver(user):
+    """One approval by any authorised officer is sufficient for membership activation."""
+    groups = _normalised_group_names(user)
+    return bool(
+        user.is_authenticated and (
+            _is_system_admin(user)
+            or "chairman" in groups
+            or "secretary" in groups
+        )
+    )
+
+def _activate_legacy_single_approvals():
+    """Synchronise every recorded one-officer approval to the canonical ACTIVE status.
+
+    Older builds could save the approval actor/flags but later overwrite the
+    status back to PENDING from the Django admin edit form.  Treat either
+    approval flag or its recorded approver foreign key as authoritative.
+    Audit entries are also checked for installations where an earlier build
+    recorded the decision before the approval columns were synchronised.
+    """
+    approved_ids = set(
+        Member.objects.filter(
+            Q(secretary_approved=True) | Q(chairman_approved=True)
+            | Q(secretary_approved_by__isnull=False)
+            | Q(chairman_approved_by__isnull=False)
+        ).values_list("pk", flat=True)
+    )
+    try:
+        approved_ids.update(
+            int(value) for value in AuditTrail.objects.filter(
+                model_name="Member",
+                action__in=[
+                    "MEMBERSHIP_APPROVED", "ADMIN_FULL_APPROVE",
+                    "SECRETARY_APPROVE", "CHAIRMAN_APPROVE",
+                ],
+            ).exclude(object_id="").values_list("object_id", flat=True)
+            if str(value).isdigit()
+        )
+    except Exception:
+        # Approval columns remain the primary source; do not block sign-up if
+        # a legacy installation has no AuditTrail table yet.
+        pass
+    if approved_ids:
+        Member.objects.filter(pk__in=approved_ids).exclude(
+            status__in=["ACTIVE", "SUSPENDED", "DECLINED"]
+        ).update(status="ACTIVE")
+
 def _content_manager_required(user):
     # Admin-group membership is authoritative; is_staff is not additionally required.
     return _is_system_admin(user)
@@ -285,8 +341,10 @@ def _next_membership_number():
 
 def member_register(request):
     from .nigeria_locations import STATE_LGAS
+    _activate_legacy_single_approvals()
     _ensure_member_access_schema()
     _assign_membership_numbers()
+    _activate_legacy_single_approvals()
     if request.method == "POST":
         form = MemberRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
@@ -306,10 +364,7 @@ def member_register(request):
     else:
         form = MemberRegistrationForm()
     registered_members = Member.objects.order_by("-joined_at", "-pk")[:100]
-    approval_groups = set(request.user.groups.values_list("name", flat=True)) if request.user.is_authenticated else set()
-    approval_access = request.user.is_authenticated and (
-        _is_system_admin(request.user) or "Chairman" in approval_groups or "Secretary" in approval_groups
-    )
+    approval_access = _is_membership_approver(request.user)
     return render(request, "portal/member_register.html", {
         "form": form, "state_lgas": STATE_LGAS,
         "registered_members": registered_members,
@@ -320,11 +375,7 @@ def member_register(request):
 @require_POST
 def approve_member_registration(request, pk):
     """Allow authorised association officers to approve a pending membership application."""
-    is_admin = _is_system_admin(request.user)
-    officer_groups = set(request.user.groups.values_list("name", flat=True))
-    is_chairman = "Chairman" in officer_groups
-    is_secretary = "Secretary" in officer_groups
-    if not (is_admin or is_chairman or is_secretary):
+    if not _is_membership_approver(request.user):
         raise PermissionDenied("Only the Admin, Superuser, Chairman or Secretary may approve membership applications.")
 
     with transaction.atomic():
@@ -345,7 +396,7 @@ def approve_member_registration(request, pk):
         AuditTrail.objects.create(
             actor=request.user, action="MEMBERSHIP_APPROVED", model_name="Member",
             object_id=str(member.pk),
-            description=f"{member.full_name} approved by {request.user.username}; both Chairman and Secretary approval requirements recorded."
+            description=f"{member.full_name} approved and activated by authorised officer {request.user.username}; one-officer approval rule applied."
         )
     messages.success(request, f"Membership for {member.full_name} has been approved and activated.")
     return redirect("member_register")
@@ -616,6 +667,7 @@ def create_member_account(request):
     from django.contrib.auth import login
     _ensure_member_access_schema()
     _assign_membership_numbers()
+    _activate_legacy_single_approvals()
     # Repair legacy member rows with blank full_name before either displaying
     # the sign-up page or attempting to match a submitted name.
     _backfill_missing_member_full_names()
@@ -628,8 +680,9 @@ def create_member_account(request):
         member = None
         if member_name:
             # An ACTIVE membership record means an authorised officer has
-            # approved it. A single approval by the Chairman, Secretary or
-            # Admin is sufficient; do not require both approval flags.
+            # approved it. A single approval by Admin, Superuser, Chairman or
+            # Secretary is sufficient; legacy one-flag approvals are activated
+            # by _activate_legacy_single_approvals() above.
             # Name matching uses portal_member.full_name only and ignores
             # token order. Phone verification remains compulsory.
             eligible_members = (Member.objects.filter(
