@@ -42,7 +42,7 @@ class MemberRegistrationForm(forms.ModelForm):
         widgets = {
             "date_of_birth": forms.DateInput(attrs={"type": "date", "class": "form-control"}),
             "graduation_year": forms.NumberInput(attrs={"class": "form-control", "min": "1950", "max": "2100", "placeholder": "e.g. 2005"}),
-            "photograph": forms.ClearableFileInput(attrs={"accept": "image/*", "capture": "user", "id": "id_photograph"}),
+            "photograph": forms.ClearableFileInput(attrs={"accept": "image/*", "id": "id_photograph"}),
             "address": forms.Textarea(attrs={"rows": 3, "class": "form-control"}),
             "course_of_study": forms.TextInput(attrs={"class": "form-control"}),
             "certificate_other": forms.TextInput(attrs={"class": "form-control", "placeholder": "Specify other certificate"}),

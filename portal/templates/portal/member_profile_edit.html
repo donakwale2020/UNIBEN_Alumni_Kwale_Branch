@@ -1,10 +1,49 @@
 {% extends 'portal/base.html' %}{% block content %}
 <section class="page-hero"><div class="container py-4"><h1>Update My Membership Profile</h1><p>Correct your existing registration details or replace your passport photograph. Your membership number and existing account remain unchanged.</p></div></section>
 <div class="container py-5"><div class="form-shell">
-{% if member.photograph %}<div class="mb-3"><p class="form-label">Current passport photograph</p><img src="{{ member.photograph.url }}" alt="Current passport photograph" style="max-width:150px;max-height:180px;object-fit:cover;border-radius:8px"></div>{% endif %}
-<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<form method="post" enctype="multipart/form-data" id="member-profile-edit-form">{% csrf_token %}
 {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-{% for field in form %}<div class="mb-3">{% if field.field.widget.input_type == "checkbox" %}<div class="form-check">{{field}}<label class="form-check-label" for="{{field.id_for_label}}">{{field.label}}</label></div>{% else %}<label class="form-label" for="{{field.id_for_label}}">{{field.label}}</label>{{field}}{% endif %}{% for error in field.errors %}<div class="text-danger small">{{error}}</div>{% endfor %}</div>{% endfor %}
-<p class="form-text">Choose a new image or use your phone camera. A newly uploaded/captured photograph replaces the previous photograph on this same member record.</p>
+{% for field in form %}<div class="mb-3">
+{% if field.name == "photograph" %}
+<label class="form-label" for="{{field.id_for_label}}">Passport Photograph</label>
+<div class="form-text mb-2">Choose an existing image from your device or capture a new photograph with your camera. Either option will replace the current photograph when you save.</div>
+{{field}}
+<div class="camera-actions mt-2">
+<button type="button" class="btn btn-outline-purple btn-sm" id="profile-start-camera">Use camera</button>
+<button type="button" class="btn btn-outline-secondary btn-sm" id="profile-take-photo" disabled>Capture photo</button>
+<button type="button" class="btn btn-outline-secondary btn-sm" id="profile-stop-camera" disabled>Stop camera</button>
+</div>
+<video id="profile-camera-preview" autoplay playsinline class="camera-preview d-none"></video>
+<canvas id="profile-photo-canvas" class="d-none"></canvas>
+<div class="mt-3"><img id="profile-photo-preview" alt="Selected passport photograph preview" style="max-width:150px;max-height:180px;object-fit:cover;border-radius:8px;{% if not member.photograph %}display:none;{% endif %}" {% if member.photograph %}src="{{member.photograph.url}}"{% endif %}><div id="profile-photo-placeholder" class="form-text" {% if member.photograph %}style="display:none"{% endif %}>No photograph selected.</div></div>
+<div id="profile-camera-message" class="form-text mt-2" aria-live="polite"></div>
+{% elif field.field.widget.input_type == "checkbox" %}<div class="form-check">{{field}}<label class="form-check-label" for="{{field.id_for_label}}">{{field.label}}</label></div>
+{% else %}<label class="form-label" for="{{field.id_for_label}}">{{field.label}}</label>{{field}}{% endif %}
+{% for error in field.errors %}<div class="text-danger small">{{error}}</div>{% endfor %}</div>{% endfor %}
 <button class="btn btn-gold" type="submit">Save Profile Changes</button> <a class="btn btn-outline-secondary" href="{% url 'dashboard' %}">Cancel</a>
-</form></div></div>{% endblock %}
+</form></div></div>
+<script>
+(function(){
+ const input=document.getElementById('id_photograph');
+ const preview=document.getElementById('profile-photo-preview');
+ const placeholder=document.getElementById('profile-photo-placeholder');
+ const video=document.getElementById('profile-camera-preview');
+ const canvas=document.getElementById('profile-photo-canvas');
+ const message=document.getElementById('profile-camera-message');
+ const start=document.getElementById('profile-start-camera');
+ const capture=document.getElementById('profile-take-photo');
+ const stop=document.getElementById('profile-stop-camera');
+ let stream=null;
+ function showPreview(url){preview.src=url;preview.style.display='';if(placeholder)placeholder.style.display='none';}
+ input.addEventListener('change',function(){const file=input.files&&input.files[0];if(file&&file.type.startsWith('image/')){showPreview(URL.createObjectURL(file));message.textContent='Selected image is ready to upload.';}});
+ start.addEventListener('click',async function(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){message.textContent='Camera access is unavailable in this browser. Please choose an image from your device.';return;}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});video.srcObject=stream;video.classList.remove('d-none');capture.disabled=false;stop.disabled=false;start.disabled=true;message.textContent='Camera ready. Position your face and select Capture photo.';}
+  catch(e){message.textContent='Camera permission was not granted or the camera is unavailable. You can still choose an image from your device.';}
+ });
+ capture.addEventListener('click',function(){if(!stream)return;const w=video.videoWidth||640,h=video.videoHeight||480;canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(video,0,0,w,h);canvas.toBlob(function(blob){if(!blob){message.textContent='Unable to capture image. Please try again.';return;}const file=new File([blob],'uniben-alumni-passport.jpg',{type:'image/jpeg'});const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;showPreview(URL.createObjectURL(blob));message.textContent='Photograph captured and ready to upload.';},'image/jpeg',0.9);});
+ function stopCamera(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.classList.add('d-none');capture.disabled=true;stop.disabled=true;start.disabled=false;}
+ stop.addEventListener('click',stopCamera);window.addEventListener('beforeunload',stopCamera);
+})();
+</script>
+{% endblock %}
