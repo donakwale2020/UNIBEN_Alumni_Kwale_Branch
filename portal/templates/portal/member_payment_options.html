@@ -13,8 +13,10 @@
 <div class="row g-4">
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2>
 <p>Pay into one of the Association bank accounts below, then submit your teller, transfer receipt or pasted bank alert for verification.</p>
-{% for a in collection_accounts %}<div class="border rounded p-3 mb-2"><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></div>{% empty %}<div class="alert alert-warning">No complete active bank account is configured for this category. Please contact the Treasurer.</div>{% endfor %}
-<a class="btn btn-gold" href="{% url 'submit_bank_payment' %}?type={{ payment_type }}">Continue with Bank / Transfer</a></div></div>
+<form method="get" action="{% url 'submit_bank_payment' %}" class="bank-choice-form" data-bank-choice>
+<input type="hidden" name="type" value="{{ payment_type }}">
+{% for a in collection_accounts %}<label class="border rounded p-3 mb-2 d-flex gap-3 align-items-start bank-choice w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}} <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-account" data-copy="{{a.account_number}}">Copy</button></div></span></label>{% empty %}<div class="alert alert-warning">No complete active bank account is configured for this category. Please contact the Treasurer.</div>{% endfor %}
+<button class="btn btn-gold" type="submit" {% if not collection_accounts %}disabled{% endif %}>Bank / Transfer</button></form></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>
 {% if paystack_configured %}<p>Continue to your financial portal to select an available dues or levy assessment and pay securely through Paystack.</p>
 <a class="btn btn-outline-purple" href="{% url 'my_finances' %}">Continue to Paystack</a>
@@ -23,7 +25,8 @@
 {% elif payment_type == "THRIFT" %}
 <div class="row g-4">
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2><p>Pay into one of the Thrift bank accounts below. Upload your teller or receipt, or paste the bank transaction alert for committee approval.</p>
-{% for a in collection_accounts %}<div class="border rounded p-3 mb-2"><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></div>{% empty %}<div class="alert alert-warning">No complete active Thrift contribution account is configured. Please contact the Thrift Team.</div>{% endfor %}<a class="btn btn-gold" href="{% url 'thrift_payment_submit' %}?method=BANK">Continue with Bank / Transfer</a></div></div>
+<form method="get" action="{% url 'thrift_payment_submit' %}" class="bank-choice-form" data-bank-choice><input type="hidden" name="method" value="BANK">
+{% for a in collection_accounts %}<label class="border rounded p-3 mb-2 d-flex gap-3 align-items-start bank-choice w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}} <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-account" data-copy="{{a.account_number}}">Copy</button></div></span></label>{% empty %}<div class="alert alert-warning">No complete active Thrift contribution account is configured. Please contact the Thrift Team.</div>{% endfor %}<button class="btn btn-gold" type="submit" {% if not collection_accounts %}disabled{% endif %}>Bank / Transfer</button></form></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>{% if paystack_configured %}<p>Pay your Thrift contribution securely through Paystack.</p><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}?method=ONLINE">Continue to Paystack</a>{% else %}<p>Paystack is not configured. Bank/transfer submissions remain available and can be approved normally.</p><span class="badge bg-secondary">Not configured</span>{% endif %}</div></div>
 </div>
 {% elif payment_type == "LOAN" %}
@@ -33,3 +36,14 @@
 {% endif %}
 </div>
 {% endblock %}
+
+{% block extra_js %}<script>
+document.addEventListener('DOMContentLoaded', function(){
+ document.querySelectorAll('[data-bank-choice]').forEach(function(form){
+  const boxes=form.querySelectorAll('input[type="checkbox"][name="account"]');
+  boxes.forEach(function(box){box.addEventListener('change',function(){if(box.checked) boxes.forEach(function(other){if(other!==box) other.checked=false;});});});
+  form.addEventListener('submit',function(e){if(!form.querySelector('input[name="account"]:checked')){e.preventDefault();alert('Please select a bank account first.');}});
+ });
+ document.querySelectorAll('.copy-account').forEach(function(btn){btn.addEventListener('click',async function(e){e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(btn.dataset.copy);btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1500);}catch(err){const t=document.createElement('textarea');t.value=btn.dataset.copy;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1500);}});});
+});
+</script>{% endblock %}
