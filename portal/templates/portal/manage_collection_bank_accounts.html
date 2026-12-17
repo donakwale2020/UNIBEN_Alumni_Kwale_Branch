@@ -1,0 +1,24 @@
+{% extends "portal/base.html" %}
+{% block title %}Collection Bank Accounts{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-4"><h1 class="h2">Collection Bank Account Management</h1><p class="mb-0">Maintain the bank accounts used for Association and Thrift collections.</p></div></section>
+<div class="container py-4">
+<div class="d-flex flex-wrap gap-2 mb-3">
+{% if can_manage_association %}<a class="btn {% if scope == 'ASSOCIATION' %}btn-gold{% else %}btn-outline-purple{% endif %}" href="?scope=ASSOCIATION">Association Accounts</a>{% endif %}
+{% if can_manage_thrift %}<a class="btn {% if scope == 'THRIFT' %}btn-gold{% else %}btn-outline-purple{% endif %}" href="?scope=THRIFT">Thrift Accounts</a>{% endif %}
+</div>
+<div class="content-card mb-4"><h2 class="h4">{% if editing %}Edit Bank Account{% else %}Add Bank Account{% endif %}</h2>
+<form method="post" class="row g-3">{% csrf_token %}<input type="hidden" name="account_id" value="{{editing.pk|default:''}}">
+<div class="col-md-4"><label class="form-label">Collection Category</label><select class="form-select" name="category" required>{% for key,label in categories %}<option value="{{key}}" {% if editing.category == key %}selected{% endif %}>{{label}}</option>{% endfor %}</select></div>
+<div class="col-md-4"><label class="form-label">Bank Name</label><input class="form-control" name="bank_name" value="{{editing.bank_name|default:''}}" maxlength="120" required></div>
+<div class="col-md-4"><label class="form-label">Account Name</label><input class="form-control" name="account_name" value="{{editing.account_name|default:''}}" maxlength="180" required></div>
+<div class="col-md-4"><label class="form-label">Account Number</label><input class="form-control" name="account_number" value="{{editing.account_number|default:''}}" maxlength="40" required></div>
+<div class="col-md-6"><label class="form-label">Internal Note (optional)</label><input class="form-control" name="notes" value="{{editing.notes|default:''}}"></div>
+<div class="col-md-2 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="is_active" id="active" {% if not editing or editing.is_active %}checked{% endif %}><label class="form-check-label" for="active">Active</label></div></div>
+<div class="col-12"><button class="btn btn-gold">Save Bank Account</button>{% if editing %}<a class="btn btn-outline-secondary" href="?scope={{scope}}">Cancel</a>{% endif %}</div>
+</form><p class="form-text mt-3 mb-0">Only active accounts with bank name, account name and account number completed are displayed to members. Deactivation prevents use for new payment instructions but does not alter previous payment records.</p></div>
+<div class="content-card"><h2 class="h4">Saved {{scope|title}} Accounts</h2><div class="table-responsive"><table class="table table-striped align-middle"><thead><tr><th>Category</th><th>Bank</th><th>Account Name</th><th>Account Number</th><th>Status</th><th>Member Visibility</th><th>Actions</th></tr></thead><tbody>
+{% for a in accounts %}<tr><td>{{a.get_category_display}}</td><td>{{a.bank_name|default:"—"}}</td><td>{{a.account_name|default:"—"}}</td><td>{{a.account_number|default:"—"}}</td><td>{% if a.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td><td>{% if a.is_active and a.is_complete %}Visible for matching collection{% else %}Hidden{% endif %}</td><td><a class="btn btn-sm btn-outline-primary" href="?scope={{scope}}&edit={{a.pk}}">Edit</a> <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="account_id" value="{{a.pk}}"><button class="btn btn-sm btn-outline-secondary">{% if a.is_active %}Deactivate{% else %}Activate{% endif %}</button></form></td></tr>
+{% empty %}<tr><td colspan="7" class="text-center text-muted">No bank accounts have been configured for this section.</td></tr>{% endfor %}
+</tbody></table></div></div>
+</div>{% endblock %}

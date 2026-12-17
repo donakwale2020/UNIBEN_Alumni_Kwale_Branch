@@ -12,7 +12,8 @@
 {% if payment_type == "DUES" or payment_type == "LEVY" %}
 <div class="row g-4">
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2>
-<p>Pay into the Association's designated bank account, then submit the teller, transfer receipt or pasted bank alert for verification.</p>
+<p>Pay into one of the Association bank accounts below, then submit your teller, transfer receipt or pasted bank alert for verification.</p>
+{% for a in collection_accounts %}<div class="border rounded p-3 mb-2"><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></div>{% empty %}<div class="alert alert-warning">No complete active bank account is configured for this category. Please contact the Treasurer.</div>{% endfor %}
 <a class="btn btn-gold" href="{% url 'submit_bank_payment' %}?type={{ payment_type }}">Continue with Bank / Transfer</a></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>
 {% if paystack_configured %}<p>Continue to your financial portal to select an available dues or levy assessment and pay securely through Paystack.</p>
@@ -21,7 +22,8 @@
 </div>
 {% elif payment_type == "THRIFT" %}
 <div class="row g-4">
-<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2><p>Upload your teller or receipt, or paste the bank transaction alert. The submission will be sent to the Thrift Committee for approval.</p><a class="btn btn-gold" href="{% url 'thrift_payment_submit' %}?method=BANK">Continue with Bank / Transfer</a></div></div>
+<div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2><p>Pay into one of the Thrift bank accounts below. Upload your teller or receipt, or paste the bank transaction alert for committee approval.</p>
+{% for a in collection_accounts %}<div class="border rounded p-3 mb-2"><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></div>{% empty %}<div class="alert alert-warning">No complete active Thrift contribution account is configured. Please contact the Thrift Team.</div>{% endfor %}<a class="btn btn-gold" href="{% url 'thrift_payment_submit' %}?method=BANK">Continue with Bank / Transfer</a></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>{% if paystack_configured %}<p>Pay your Thrift contribution securely through Paystack.</p><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}?method=ONLINE">Continue to Paystack</a>{% else %}<p>Paystack is not configured. Bank/transfer submissions remain available and can be approved normally.</p><span class="badge bg-secondary">Not configured</span>{% endif %}</div></div>
 </div>
 {% elif payment_type == "LOAN" %}

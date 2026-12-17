@@ -27,6 +27,8 @@ def thrift_navigation(request):
         can_appoint = is_admin or user.groups.filter(name__in=["Chairman","Secretary"]).exists()
         finance_dash = is_admin or user.groups.filter(name__in=["Chairman", "Secretary", "Financial Secretary"]).exists()
         finance_manage = is_admin or user.groups.filter(name__in=["Chairman", "Secretary", "Financial Secretary"]).exists()
+        bank_account_central = is_admin or user.groups.filter(name__in=["Chairman", "Treasurer"]).exists()
+        bank_account_thrift = is_admin or bool(team and team.role in ["CHAIRMAN", "SECRETARY"])
         member = Member.objects.filter(user=user).only("access_modules").first()
         try:
             member_modules = json.loads(member.access_modules or "[]") if member else []
@@ -41,6 +43,8 @@ def thrift_navigation(request):
             "can_manage_thrift_committee": can_appoint,
             "can_view_financial_update": finance_dash,
             "can_manage_association_finance": finance_manage,
+            "can_manage_association_bank_accounts": bank_account_central,
+            "can_manage_thrift_bank_accounts": bank_account_thrift,
             "is_system_admin": is_admin,
         }
     return {
@@ -52,5 +56,7 @@ def thrift_navigation(request):
         "can_manage_thrift_committee": False,
         "can_view_financial_update": False,
         "can_manage_association_finance": False,
+        "can_manage_association_bank_accounts": False,
+        "can_manage_thrift_bank_accounts": False,
         "is_system_admin": False,
     }

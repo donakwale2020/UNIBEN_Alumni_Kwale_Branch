@@ -30,6 +30,12 @@
         </ul>
 
         <ul class="navbar-nav nav-access">
+          {% if user.is_authenticated and can_manage_association_bank_accounts %}
+            <li class="nav-item"><a class="nav-link" href="{% url 'manage_collection_bank_accounts' %}?scope=ASSOCIATION">Association Bank Accounts</a></li>
+          {% endif %}
+          {% if user.is_authenticated and can_manage_thrift_bank_accounts %}
+            <li class="nav-item"><a class="nav-link" href="{% url 'manage_collection_bank_accounts' %}?scope=THRIFT">Thrift Bank Accounts</a></li>
+          {% endif %}
           {% if user.is_authenticated and can_manage_association_finance or user.is_authenticated and member_can_access_finance %}
             <li class="nav-item"><a class="nav-link" href="{% url 'finance_reports' %}">Finance Management</a></li>
           {% endif %}
@@ -43,6 +49,7 @@
               <ul class="dropdown-menu" aria-labelledby="administrationMenu">
                 <li><a class="dropdown-item" href="{% url 'content_manager' %}">Website Administration</a></li>
                 <li><a class="dropdown-item" href="{% url 'manage_user_permissions' %}">User Accounts &amp; Permissions</a></li>
+                <li><a class="dropdown-item" href="{% url 'manage_collection_bank_accounts' %}?scope=ASSOCIATION">Association Bank Accounts</a></li>
                 <li><a class="dropdown-item" href="{% url 'create_staff_account' %}">Create Staff Account</a></li>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{% url 'manage_executives' %}">ADD PRESENT EXCO</a></li>
@@ -69,6 +76,7 @@
           {% endif %}
 
           {% if is_system_admin or is_thrift_team_member or member_can_access_thrift %}
+            {% if is_system_admin or is_thrift_team_member %}<li class="nav-item"><a class="nav-link" href="{% url 'manage_collection_bank_accounts' %}?scope=THRIFT">Thrift Bank Accounts</a></li>{% endif %}
             <li class="nav-item"><a class="nav-link fw-bold" href="{% url 'thrift_dashboard' %}">Thrift Management</a></li>
             <li class="nav-item"><a class="nav-link fw-bold" href="{% url 'thrift_committee_manage' %}">Create Thrift Committee / Committee Login</a></li>
             <li class="nav-item"><a class="nav-link" href="{% url 'login' %}?next={% url 'thrift_dashboard' %}">Thrift Committee Login</a></li>

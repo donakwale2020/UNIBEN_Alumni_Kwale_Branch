@@ -35,6 +35,108 @@ def _audit_event(actor, action, model_name, object_id="", description=""):
     AuditTrail.objects.create(actor=actor, action=action, model_name=model_name, object_id=str(object_id), description=description)
 
 _PAYMENT_SCHEMA_READY = False
+_COLLECTION_BANK_SCHEMA_READY = False
+def _ensure_collection_bank_schema():
+    global _COLLECTION_BANK_SCHEMA_READY
+    if _COLLECTION_BANK_SCHEMA_READY: return
+    from django.db import connection
+    with connection.cursor() as cursor:
+        tables = set(connection.introspection.table_names(cursor))
+    if CollectionBankAccount._meta.db_table not in tables:
+        with connection.schema_editor() as editor: editor.create_model(CollectionBankAccount)
+        tables.add(CollectionBankAccount._meta.db_table)
+    for model in (Payment, ThriftPayment, ThriftLoanRepayment):
+        if model._meta.db_table not in tables:
+            continue
+        with connection.cursor() as cursor:
+            cols = {c.name for c in connection.introspection.get_table_description(cursor, model._meta.db_table)}
+        missing = [f for f in model._meta.local_fields if f.column not in cols and f.name in {
+            "collection_account_id_snapshot", "bank_name_snapshot", "account_name_snapshot", "account_number_snapshot"
+        }]
+        if missing:
+            with connection.schema_editor() as editor:
+                for field in missing: editor.add_field(model, field)
+    _COLLECTION_BANK_SCHEMA_READY = True
+
+def _visible_collection_accounts(scope, category):
+    _ensure_collection_bank_schema()
+    return CollectionBankAccount.objects.filter(scope=scope, category=category, is_active=True).exclude(
+        bank_name="").exclude(account_name="").exclude(account_number="").order_by("bank_name", "account_name")
+
+def _snapshot_collection_account(obj, account):
+    if account:
+        obj.collection_account_id_snapshot = account.pk
+        obj.bank_name_snapshot = account.bank_name
+        obj.account_name_snapshot = account.account_name
+        obj.account_number_snapshot = account.account_number
+
+def _collection_account_from_post(request, scope, category):
+    _ensure_collection_bank_schema()
+    raw = request.POST.get("collection_account", "").strip()
+    if not raw: return None
+    account = CollectionBankAccount.objects.filter(pk=raw, scope=scope, category=category, is_active=True).first()
+    if not account or not account.is_complete:
+        raise ValueError("Select an active bank account with complete details.")
+    return account
+
+@login_required
+def manage_collection_bank_accounts(request):
+    _ensure_collection_bank_schema()
+    groups = _normalised_group_names(request.user)
+    is_admin = _is_system_admin(request.user)
+    central_allowed = is_admin or "chairman" in groups or "treasurer" in groups
+    thrift_allowed = is_admin or ThriftCommitteeMember.objects.filter(
+        user=request.user, active=True, role__in=["CHAIRMAN", "SECRETARY"]
+    ).exists()
+    if not central_allowed and not thrift_allowed:
+        raise PermissionDenied("You are not authorised to manage collection bank accounts.")
+    scope = request.GET.get("scope", "ASSOCIATION").upper()
+    if scope not in ("ASSOCIATION", "THRIFT"): scope = "ASSOCIATION"
+    if scope == "ASSOCIATION" and not central_allowed: scope = "THRIFT"
+    if scope == "THRIFT" and not thrift_allowed: scope = "ASSOCIATION"
+    if request.method == "POST":
+        action = request.POST.get("action", "save")
+        account_id = request.POST.get("account_id")
+        account = CollectionBankAccount.objects.filter(pk=account_id, scope=scope).first() if account_id else None
+        if action == "toggle" and account:
+            account.is_active = not account.is_active
+            account.updated_by = request.user
+            account.save(update_fields=["is_active", "updated_by", "updated_at"])
+            _audit_event(request.user, "UPDATE", "CollectionBankAccount", account.pk,
+                         f"{'Activated' if account.is_active else 'Deactivated'} {scope} collection account {account.bank_name} / {account.account_number}")
+            messages.success(request, "Bank account status updated.")
+            return redirect(f"{request.path}?scope={scope}")
+        category = request.POST.get("category", "")
+        allowed_categories = {k for k, label in CollectionBankAccount.CATEGORY_CHOICES if
+            (scope == "ASSOCIATION" and k in ("DUES", "LEVY", "ASSOCIATION_OTHER")) or
+            (scope == "THRIFT" and k in ("THRIFT_CONTRIBUTION", "LOAN_REPAYMENT", "LOAN_ADMIN_FEE"))}
+        bank_name = request.POST.get("bank_name", "").strip()
+        account_name = request.POST.get("account_name", "").strip()
+        account_number = request.POST.get("account_number", "").strip()
+        if category not in allowed_categories or not bank_name or not account_name or not account_number:
+            messages.error(request, "Complete all required bank details and select a valid collection category.")
+        else:
+            if account is None: account = CollectionBankAccount(scope=scope, created_by=request.user)
+            account.category, account.bank_name = category, bank_name
+            account.account_name, account.account_number = account_name, account_number
+            account.notes = request.POST.get("notes", "").strip()
+            account.is_active = request.POST.get("is_active") == "on"
+            account.updated_by = request.user
+            account.save()
+            _audit_event(request.user, "SAVE", "CollectionBankAccount", account.pk,
+                         f"Saved {scope} account {bank_name} / {account_number} for {category}")
+            messages.success(request, "Collection bank account saved.")
+            return redirect(f"{request.path}?scope={scope}")
+    accounts = CollectionBankAccount.objects.filter(scope=scope).order_by("category", "bank_name")
+    return render(request, "portal/manage_collection_bank_accounts.html", {
+        "scope": scope, "accounts": accounts,
+        "categories": [x for x in CollectionBankAccount.CATEGORY_CHOICES if
+            (scope == "ASSOCIATION" and x[0] in ("DUES", "LEVY", "ASSOCIATION_OTHER")) or
+            (scope == "THRIFT" and x[0] in ("THRIFT_CONTRIBUTION", "LOAN_REPAYMENT", "LOAN_ADMIN_FEE"))],
+        "editing": CollectionBankAccount.objects.filter(pk=request.GET.get("edit"), scope=scope).first() if request.GET.get("edit") else None,
+        "can_manage_association": central_allowed, "can_manage_thrift": thrift_allowed,
+    })
+
 def _ensure_payment_schema():
     """Add newly introduced payment columns safely to legacy databases."""
     _ensure_association_finance_schema()
@@ -51,6 +153,7 @@ def _ensure_payment_schema():
             for field in missing:
                 editor.add_field(model, field)
     _PAYMENT_SCHEMA_READY = True
+    _ensure_collection_bank_schema()
 
 def _ensure_thrift_finance_schema():
     """Safely add receipt and approval fields to legacy thrift tables."""
@@ -1111,6 +1214,8 @@ def member_payment_options(request):
         Q(association_member=member) | Q(portal_user=request.user), status="ACTIVE"
     ).first()
     loans = ThriftLoan.objects.filter(member=thrift_member, status="ACTIVE") if thrift_member else ThriftLoan.objects.none()
+    _ensure_collection_bank_schema()
+    account_map = {"DUES": ("ASSOCIATION", "DUES"), "LEVY": ("ASSOCIATION", "LEVY"), "THRIFT": ("THRIFT", "THRIFT_CONTRIBUTION"), "LOAN": ("THRIFT", "LOAN_REPAYMENT")}
     payment_type = request.GET.get("type", "DUES").upper()
     if payment_type not in ("DUES", "LEVY", "THRIFT", "LOAN"):
         payment_type = "DUES"
@@ -1118,6 +1223,7 @@ def member_payment_options(request):
         "member": member, "thrift_member": thrift_member, "loans": loans,
         "payment_type": payment_type,
         "paystack_configured": bool(getattr(settings, "PAYSTACK_SECRET_KEY", "")),
+        "collection_accounts": _visible_collection_accounts(*account_map[payment_type]),
     })
 
 
@@ -1665,6 +1771,13 @@ def submit_bank_payment(request):
             if activity and data["amount"] < activity.minimum_amount:
                 messages.error(request, f"The minimum contribution for {activity.title} is ₦{activity.minimum_amount}.")
                 return redirect(f"/payments/bank/submit/?activity={activity.pk}")
+            try:
+                collection_account = _collection_account_from_post(request, "ASSOCIATION", payment_type)
+            except ValueError as exc:
+                messages.error(request, str(exc)); return redirect(request.get_full_path())
+            if not collection_account:
+                messages.error(request, "No active, complete bank account is selected for this collection. Please contact the Treasurer.")
+                return redirect(request.get_full_path())
             ref = "BANK-" + uuid.uuid4().hex[:18].upper()
             months = 1
             coverage_start = coverage_end = None
@@ -1681,12 +1794,14 @@ def submit_bank_payment(request):
                 idx = coverage_start.year * 12 + coverage_start.month - 1 + months - 1
                 yy, mm0 = divmod(idx, 12); mm = mm0 + 1
                 coverage_end = date(yy, mm, monthrange(yy, mm)[1])
-            Payment.objects.create(member=member, assessment=assessment, contribution_activity=activity, reference=ref,
+            bank_payment = Payment(member=member, assessment=assessment, contribution_activity=activity, reference=ref,
                 amount=amount, payer_name=data["payer_name"].strip(),
                 payment_date=data["payment_date"], months_covered=months, coverage_start=coverage_start, coverage_end=coverage_end, status="REVIEW", channel="BANK_TRANSFER",
                 payment_method="BANK", evidence=data.get("evidence"),
                 transaction_message=data.get("transaction_message","").strip(),
                 gateway_response=data.get("reference","").strip(), submitted_at=timezone.now())
+            _snapshot_collection_account(bank_payment, collection_account)
+            bank_payment.save()
             AuditTrail.objects.create(actor=request.user, action="SUBMIT", model_name="Payment",
                 description=f"Bank payment evidence submitted by member #{member.pk}; reference {ref}")
             messages.success(request, "Your bank payment evidence has been submitted for verification. It will appear in financial reports after approval.")
@@ -1695,7 +1810,7 @@ def submit_bank_payment(request):
         form = BankPaymentSubmissionForm(member=member)
         form.fields["assessment"].queryset = member.assessments.filter(assessment_type=payment_type).order_by("-created_at")
     activities = ContributionActivity.objects.filter(is_active=True, contribution_type=payment_type)
-    return render(request, "portal/bank_payment_submission.html", {"form":form, "activities":activities, "payment_type":payment_type})
+    return render(request, "portal/bank_payment_submission.html", {"form":form, "activities":activities, "payment_type":payment_type, "collection_accounts": _visible_collection_accounts("ASSOCIATION", payment_type)})
 
 @login_required
 def record_cash_payment(request):
@@ -2168,6 +2283,7 @@ def _process_thrift_monthly_snapshots():
 @login_required
 def thrift_dashboard(request):
     _ensure_thrift_finance_schema()
+    _ensure_collection_bank_schema()
     _thrift_require_team(request.user)
     _process_thrift_monthly_snapshots()
     settings_obj=_thrift_settings()
@@ -2375,6 +2491,7 @@ def thrift_dashboard(request):
         "loans":loans,"active_loans":active_loans,"thrift_members":members.filter(status="ACTIVE"),
         "dividend_runs":ThriftDividendRun.objects.order_by("-created_at")[:20],
         "income_items":ThriftOtherIncome.objects.order_by("-income_date","-id")[:100],
+        "loan_admin_fee_accounts": _visible_collection_accounts("THRIFT", "LOAN_ADMIN_FEE"),
         "dividend_year":dividend_year,"computed_income":computed_income,
         "computed_admin_fees":computed_admin_fees,"computed_interest":computed_interest,
         "is_thrift_chairman":_thrift_role(request.user,"CHAIRMAN"),
@@ -2519,10 +2636,19 @@ def thrift_payment_submit(request):
         if method=="BANK" and not (bank_reference or transaction_message or evidence):
             messages.error(request,"For bank/transfer, provide a bank reference, pasted alert message or uploaded receipt.")
             return redirect("thrift_payment_submit")
+        try:
+            collection_account = _collection_account_from_post(request, "THRIFT", "THRIFT_CONTRIBUTION") if method == "BANK" else None
+        except ValueError as exc:
+            messages.error(request, str(exc)); return redirect("thrift_payment_submit")
+        if method == "BANK" and not collection_account:
+            messages.error(request, "No active, complete Thrift contribution bank account is available. Please contact the Thrift Team.")
+            return redirect("thrift_payment_submit")
         ref="THRIFT-"+uuid.uuid4().hex[:18].upper()
         payment=ThriftPayment.objects.create(member=member,amount=amount,payment_date=paid_on,method=method,
             reference=(ref if method=="ONLINE" else (bank_reference or ref)),transaction_message=transaction_message,
             evidence=evidence,created_by=request.user,payer_name=request.POST.get("payer_name", member.full_name).strip(),status="PENDING")
+        _snapshot_collection_account(payment, collection_account)
+        payment.save()
         if method=="ONLINE":
             if not settings.PAYSTACK_SECRET_KEY:
                 payment.delete()
@@ -2546,7 +2672,8 @@ def thrift_payment_submit(request):
             payment.delete(); return redirect("thrift_payment_submit")
         messages.success(request,"Thrift payment submitted. The Thrift Committee Chairman and Secretary must approve it before it is credited and a receipt becomes available.")
         return redirect("dashboard")
-    return render(request,"portal/thrift_payment_submit.html",{"member":member,"today":timezone.localdate()})
+    return render(request,"portal/thrift_payment_submit.html",{"member":member,"today":timezone.localdate(),
+        "collection_accounts": _visible_collection_accounts("THRIFT", "THRIFT_CONTRIBUTION")})
 
 @login_required
 def thrift_loan_repay(request, loan_id):
@@ -2567,9 +2694,18 @@ def thrift_loan_repay(request, loan_id):
         evidence=request.FILES.get("evidence"); txn=request.POST.get("transaction_message","").strip(); ref="LOAN-"+uuid.uuid4().hex[:18].upper()
         if method=="BANK" and not (evidence or txn or request.POST.get("reference","" ).strip()):
             messages.error(request,"For bank/transfer, upload a receipt or provide a transaction reference/message."); return redirect("thrift_loan_repay",loan_id=loan.pk)
+        try:
+            collection_account = _collection_account_from_post(request, "THRIFT", "LOAN_REPAYMENT") if method == "BANK" else None
+        except ValueError as exc:
+            messages.error(request, str(exc)); return redirect("thrift_loan_repay", loan_id=loan.pk)
+        if method == "BANK" and not collection_account:
+            messages.error(request, "No active, complete Thrift loan repayment bank account is available. Please contact the Thrift Team.")
+            return redirect("thrift_loan_repay", loan_id=loan.pk)
         repayment=ThriftLoanRepayment.objects.create(loan=loan,paid_on=paid_on,principal_paid=principal,interest_paid=interest,
             reference=ref,payer_name=request.POST.get("payer_name",member.full_name).strip() or member.full_name,payment_method=method,status="PENDING",evidence=evidence,
             transaction_message=txn,notes=request.POST.get("reference","").strip(),recorded_by=request.user)
+        _snapshot_collection_account(repayment, collection_account)
+        repayment.save()
         if method=="ONLINE":
             if not settings.PAYSTACK_SECRET_KEY:
                 repayment.delete(); messages.error(request,"Online payment is not configured. Use bank/transfer or cash recording."); return redirect("thrift_loan_repay",loan_id=loan.pk)
@@ -2584,7 +2720,8 @@ def thrift_loan_repay(request, loan_id):
             repayment.delete(); messages.error(request,"Unable to initialise online payment. Please try again."); return redirect("thrift_loan_repay",loan_id=loan.pk)
         messages.success(request,"Repayment submitted for approval by the Thrift Committee Chairman/Secretary or an authorised Admin/Superuser before the loan balance is updated.")
         return redirect("my_finances")
-    return render(request,"portal/thrift_loan_repay.html",{"loan":loan,"member":member,"today":timezone.localdate()})
+    return render(request,"portal/thrift_loan_repay.html",{"loan":loan,"member":member,"today":timezone.localdate(),
+        "collection_accounts": _visible_collection_accounts("THRIFT", "LOAN_REPAYMENT")})
 
 @login_required
 def thrift_loan_online_verify(request):

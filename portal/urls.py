@@ -43,6 +43,7 @@ urlpatterns = [
  path("payments/start/<int:assessment_id>/", views.start_payment, name="start_payment"),
  path("payments/verify/", views.verify_payment, name="verify_payment"),
  path("payments/<int:payment_id>/receipt/", views.payment_receipt, name="payment_receipt"),
+ path("finance/bank-accounts/", views.manage_collection_bank_accounts, name="manage_collection_bank_accounts"),
  path("finance/reports/", views.finance_reports, name="finance_reports"),
  path("finance/contributions/new/", views.contribution_activity_create, name="contribution_activity_create"),
  path("finance/contributions/<int:activity_id>/register/", views.contribution_register, name="contribution_register"),
