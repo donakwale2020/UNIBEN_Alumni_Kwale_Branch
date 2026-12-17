@@ -244,10 +244,18 @@ def reconcile_existing_portal_migration_schema():
                                     col.name for col in
                                     connection.introspection.get_table_description(cursor, table)
                                 }
-                            skip = operation.field.column in columns
+                            # Migration operation fields are not bound to a
+                            # model class, so Django has not populated Field.column.
+                            # Derive the database column from db_column/name instead.
+                            field = operation.field
+                            column = field.db_column or operation.name
+                            if field.many_to_one or field.one_to_one:
+                                if not field.db_column:
+                                    column = f"{operation.name}_id"
+                            skip = column in columns
                             if skip:
                                 print(
-                                    f"[Railway startup] {table}.{operation.field.column} "
+                                    f"[Railway startup] {table}.{column} "
                                     "already exists; skipping duplicate AddField.",
                                     flush=True,
                                 )
