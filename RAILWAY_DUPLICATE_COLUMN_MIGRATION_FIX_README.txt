@@ -1,36 +1,34 @@
-RAILWAY DUPLICATE-COLUMN MIGRATION FIX (V58)
+V60 RAILWAY MIGRATION REPAIR
 
-Observed deployment error:
-  django.db.utils.OperationalError: (1060, "Duplicate column name 'account_name_snapshot'")
-while running:
-  python manage.py migrate --fake-initial --noinput
+Problem:
+Railway reports MySQL/MariaDB error 1060, Duplicate column name
+'account_name_snapshot', while running Django migrations.
 
 Cause:
-The Railway database already contains one or more columns that an unapplied,
-generated AddField-only migration is attempting to add. Django's
---fake-initial only adopts initial migrations; it does not automatically
-adopt later AddField migrations whose columns were imported or added earlier.
+The Railway database already has the column, but its corresponding Django
+migration is not recorded as applied. --fake-initial does not reliably repair
+a partially imported schema where only some migration operations are already
+present.
 
-Fix:
-railway_start.py now checks pending migration operations before the normal
-migrate command. It marks a migration as applied ONLY when:
-  1. every operation in that migration is AddField;
-  2. every target table already exists; and
-  3. every target column already exists in that table.
+V60 change:
+railway_start.py now applies the migration plan operation by operation.
+For portal migrations only:
+- An existing CreateModel table is adopted instead of being recreated.
+- An AddField operation is skipped only when its exact target column already
+  exists in the target table.
+- Django still advances the migration state for skipped operations.
+- Missing tables/columns and other migration operations are still applied.
+- Existing tables and rows are not dropped or truncated.
 
-Migrations containing CreateModel, RemoveField, AlterField, constraints, or
-any other operation are not faked by this check and are left to Django.
+Deployment:
+1. Replace the GitHub project with the V60 full project, or copy the files in
+   the modified-files archive into the repository, preserving folder paths.
+2. Commit and push to GitHub.
+3. Allow Railway to redeploy.
+4. Check deployment logs for the message "Migration plan completed".
+5. Do not delete the Railway database or its existing tables.
 
-Database safety:
-- No table is dropped, recreated, truncated, or renamed.
-- No column is dropped or modified.
-- No application rows are deleted or overwritten.
-- Existing account_name_snapshot values are preserved.
-- Back up the Railway database before deployment.
-
-Deploy:
-Replace railway_start.py from this package (or deploy the full package).
-Keep the Railway start command: python railway_start.py.
-Check logs for:
-  [Railway startup] Existing database columns already satisfy ...
-Then confirm the service starts and test association and thrift payment flows.
+Important:
+The supplied log confirms the duplicate-column failure. This archive has been
+checked for ZIP integrity and Python syntax; a live Railway deployment cannot
+be confirmed from this environment.

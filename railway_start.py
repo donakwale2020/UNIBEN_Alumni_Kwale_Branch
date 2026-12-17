@@ -186,64 +186,95 @@ def reconcile_contenttypes_migrations():
 
 
 
-def reconcile_existing_addfield_migrations():
-    """Fake only unapplied AddField-only migrations whose columns already exist.
+def reconcile_existing_portal_migration_schema():
+    """Apply portal migrations while adopting schema pieces already in Railway.
 
-    Imported Railway schemas can contain columns that Django's generated,
-    not-yet-recorded follow-up migration is about to add.  MySQL then raises
-    error 1060 (Duplicate column name).  We adopt such a migration only when
-    every operation is an AddField and every target column is already present.
-    Mixed migrations are deliberately left to Django; no table or data is
-    altered by this check.
+    Some imported databases contain a column such as account_name_snapshot even
+    though Django has not recorded the migration that introduced it.  A normal
+    migrate then attempts to add that existing column and MySQL raises 1060.
+    We apply the migration normally, but skip only CreateModel/AddField database
+    operations whose table/column is already present.  Their state_forwards()
+    operations still run, so Django's migration state remains accurate.  Missing
+    schema pieces and all other migration operations are still executed.
     """
-    from django.db.migrations.loader import MigrationLoader
+    from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.operations.models import CreateModel
     from django.db.migrations.operations.fields import AddField
 
-    apps, connection, tables, applied = django_database_state()
-    loader = MigrationLoader(connection)
-    candidates = []
-    for key in loader.graph.leaf_nodes():
-        for migration_key in loader.graph.forwards_plan(key):
-            if migration_key in applied:
-                continue
-            migration = loader.disk_migrations.get(migration_key)
-            if migration is None or not migration.operations:
-                continue
-            if not all(isinstance(operation, AddField) for operation in migration.operations):
-                continue
+    _, connection, _, _ = django_database_state()
+    executor = MigrationExecutor(connection)
+    targets = executor.loader.graph.leaf_nodes()
+    plan = executor.migration_plan(targets)
+    state = executor._create_project_state(with_applied_migrations=True)
 
-            all_columns_present = True
+    for migration, backwards in plan:
+        if backwards:
+            # Railway startup only advances migrations; rollback plans are not
+            # expected from leaf targets.
+            continue
+
+        patched = []
+        if migration.app_label == "portal":
+            tables = set(connection.introspection.table_names())
             for operation in migration.operations:
-                try:
-                    model = apps.get_model(migration.app_label, operation.model_name)
-                except LookupError:
-                    all_columns_present = False
-                    break
-                table = model._meta.db_table
-                if table not in tables:
-                    all_columns_present = False
-                    break
-                with connection.cursor() as cursor:
-                    columns = {
-                        column.name for column in
-                        connection.introspection.get_table_description(cursor, table)
-                    }
-                if operation.field.column not in columns:
-                    all_columns_present = False
-                    break
+                skip = False
+                if isinstance(operation, CreateModel):
+                    table = operation.options.get("db_table") or (
+                        f"{migration.app_label}_{operation.name}".lower()
+                    )
+                    skip = table in tables
+                    if skip:
+                        print(
+                            f"[Railway startup] {table} already exists; "
+                            "adopting its table instead of recreating it.",
+                            flush=True,
+                        )
+                elif isinstance(operation, AddField):
+                    try:
+                        model = __import__("django.apps", fromlist=["apps"]).apps.get_model(
+                            migration.app_label, operation.model_name
+                        )
+                    except LookupError:
+                        model = None
+                    if model is not None:
+                        table = model._meta.db_table
+                        if table in tables:
+                            with connection.cursor() as cursor:
+                                columns = {
+                                    col.name for col in
+                                    connection.introspection.get_table_description(cursor, table)
+                                }
+                            skip = operation.field.column in columns
+                            if skip:
+                                print(
+                                    f"[Railway startup] {table}.{operation.field.column} "
+                                    "already exists; skipping duplicate AddField.",
+                                    flush=True,
+                                )
+                if skip:
+                    original = getattr(operation, "database_forwards", None)
+                    operation.database_forwards = (
+                        lambda app_label, schema_editor, from_state, to_state: None
+                    )
+                    patched.append((operation, original))
 
-            if all_columns_present:
-                candidates.append(migration_key)
+        try:
+            state = executor.apply_migration(state, migration)
+        finally:
+            for operation, original in patched:
+                if original is None:
+                    try:
+                        del operation.database_forwards
+                    except AttributeError:
+                        pass
+                else:
+                    operation.database_forwards = original
 
-    for app_label, migration_name in candidates:
-        print(
-            "[Railway startup] Existing database columns already satisfy "
-            f"{app_label}.{migration_name}; recording this AddField-only "
-            "migration as applied without altering data.",
-            flush=True,
-        )
-        run_manage("migrate", app_label, migration_name, "--fake", "--noinput")
-        _, connection, tables, applied = django_database_state()
+    print(
+        "[Railway startup] Migration plan completed with existing portal "
+        "tables/columns safely adopted.",
+        flush=True,
+    )
 
 def main():
     raw_port = os.environ.get("PORT", "8000").strip()
@@ -261,11 +292,9 @@ def main():
     # exist, only the absent model table is created; existing 50 are untouched.
     ensure_missing_portal_tables()
     reconcile_contenttypes_migrations()
-    reconcile_existing_addfield_migrations()
-
-    # All initial portal tables now exist, so --fake-initial records the
-    # initial migration instead of replaying CREATE TABLE statements.
-    run_manage("migrate", "--fake-initial", "--noinput")
+    # Apply migrations with per-operation schema adoption. This handles imported
+    # databases where a table/column exists but its migration record is absent.
+    reconcile_existing_portal_migration_schema()
 
     for command in (
         ("ensure_member_registration_schema",),
