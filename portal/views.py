@@ -174,6 +174,14 @@ def _is_membership_approver(user):
         )
     )
 
+def _can_manage_executive_register(user):
+    """Chairman, Secretary and system administrators may maintain EXCO records."""
+    groups = _normalised_group_names(user)
+    return bool(user.is_authenticated and (
+        _is_system_admin(user) or "chairman" in groups or "secretary" in groups
+    ))
+
+
 def _activate_legacy_single_approvals():
     """Synchronise every recorded one-officer approval to the canonical ACTIVE status.
 
@@ -222,8 +230,8 @@ def content_manager(request):
 
 @login_required
 def manage_executives(request, pk=None):
-    if not _content_manager_required(request.user):
-        raise PermissionDenied
+    if not _can_manage_executive_register(request.user):
+        raise PermissionDenied("Only Admin, Chairman or Secretary may register executives.")
     instance = get_object_or_404(Executive, pk=pk) if pk else None
     if request.method == "POST":
         form = ExecutiveForm(request.POST, request.FILES, instance=instance)
@@ -242,7 +250,7 @@ def manage_executives(request, pk=None):
 @login_required
 @require_POST
 def delete_executive(request, pk):
-    if not _content_manager_required(request.user): raise PermissionDenied
+    if not _can_manage_executive_register(request.user): raise PermissionDenied
     obj = get_object_or_404(Executive, pk=pk)
     AuditTrail.objects.create(actor=request.user, action="DELETE", model_name="Executive",
         object_id=str(obj.pk), description=f"Deleted EXCO profile: {obj.name} – {obj.position}")
@@ -252,7 +260,8 @@ def delete_executive(request, pk):
 
 @login_required
 def manage_past_leadership(request, pk=None):
-    if not _content_manager_required(request.user): raise PermissionDenied
+    if not _can_manage_executive_register(request.user):
+        raise PermissionDenied("Only Admin, Chairman or Secretary may register past executives.")
     instance = get_object_or_404(PastExecutive, pk=pk) if pk else None
     if request.method == "POST":
         form = PastLeadershipForm(request.POST, request.FILES, instance=instance)
@@ -278,7 +287,7 @@ def manage_past_leadership(request, pk=None):
 @login_required
 @require_POST
 def delete_past_leadership(request, pk):
-    if not _content_manager_required(request.user): raise PermissionDenied
+    if not _can_manage_executive_register(request.user): raise PermissionDenied
     obj = get_object_or_404(PastExecutive, pk=pk)
     AuditTrail.objects.create(actor=request.user, action="DELETE", model_name="PastExecutive",
         object_id=str(obj.pk), description=f"Deleted past leadership: {obj.name} – {obj.position}")
@@ -367,14 +376,21 @@ def member_register(request):
 @login_required
 @require_POST
 def approve_member_registration(request, pk):
-    """Allow authorised association officers to approve a pending membership application."""
+    """Approve a pending application safely; repeated submissions are harmless."""
     if not _is_membership_approver(request.user):
         raise PermissionDenied("Only the Admin, Superuser, Chairman or Secretary may approve membership applications.")
 
     with transaction.atomic():
-        member = get_object_or_404(Member.objects.select_for_update(), pk=pk, status="PENDING")
+        member = get_object_or_404(Member.objects.select_for_update(), pk=pk)
+        if member.status == "ACTIVE":
+            messages.info(request, f"{member.full_name}'s application has already been approved.")
+            return redirect("dashboard")
+        if member.status != "PENDING":
+            messages.warning(request, f"{member.full_name}'s application is no longer pending (current status: {member.get_status_display()}).")
+            return redirect("dashboard")
+
         now = timezone.now()
-        # A single authorised approval action records both required approvals.
+        # One authorised officer is sufficient under the branch's current approval rule.
         member.chairman_approved = True
         member.chairman_approved_by = request.user
         member.chairman_approved_at = now
@@ -392,7 +408,31 @@ def approve_member_registration(request, pk):
             description=f"{member.full_name} approved and activated by authorised officer {request.user.username}; one-officer approval rule applied."
         )
     messages.success(request, f"Membership for {member.full_name} has been approved and activated.")
-    return redirect("member_register")
+    return redirect("dashboard")
+
+
+@login_required
+@require_POST
+def delete_user_account(request, user_id):
+    """Allow Admin/Superuser to remove ordinary accounts, with critical-account safeguards."""
+    from django.contrib.auth.models import User
+    if not _is_system_admin(request.user):
+        raise PermissionDenied("Only Admin or Superuser can delete user accounts.")
+    target = get_object_or_404(User, pk=user_id)
+    if target.pk == request.user.pk:
+        messages.error(request, "You cannot delete the account currently in use.")
+        return redirect("manage_user_permissions")
+    if target.is_superuser:
+        messages.error(request, "Superuser accounts are protected from deletion through this screen.")
+        return redirect("manage_user_permissions")
+    username = target.username
+    AuditTrail.objects.create(
+        actor=request.user, action="DELETE_USER_ACCOUNT", model_name="User",
+        object_id=str(target.pk), description=f"Admin {request.user.username} deleted user account {username}."
+    )
+    target.delete()
+    messages.success(request, f"User account '{username}' has been deleted. Any linked member record has been retained without its login account.")
+    return redirect("manage_user_permissions")
 
 
 def _member_full_name_expression():
@@ -804,6 +844,7 @@ def manage_user_permissions(request):
     return render(request, "portal/manage_user_permissions.html", {
         "groups": groups, "permissions": permissions, "users": users, "members": members,
         "selected_user": selected_user,
+        "can_delete_accounts": _is_system_admin(request.user),
     })
 
 def create_member_account(request):
@@ -995,6 +1036,7 @@ def dashboard(request):
     context = {
         "member": member,
         "is_member_admin": is_member_admin,
+        "can_manage_executive_register": _can_manage_executive_register(request.user),
         "financial_year": financial_year,
         "personal_dues_paid": personal_dues_paid,
         "personal_dues_opening": personal_dues_opening,
