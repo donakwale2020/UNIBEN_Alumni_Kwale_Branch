@@ -42,6 +42,15 @@ if _railway_domain:
     if _railway_origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(_railway_origin)
 
+# Railway may expose the same service through its generated *.up.railway.app
+# hostname and a separately configured public/custom domain. Trust the Railway
+# generated HTTPS host pattern as well, so CSRF Origin/Referer validation does
+# not fail when a browser reaches the service through that assigned hostname.
+# Django still requires a valid CSRF token; this does not disable CSRF checks.
+_railway_wildcard_origin = "https://*.up.railway.app"
+if _railway_wildcard_origin not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(_railway_wildcard_origin)
+
 # Honour the original HTTPS scheme forwarded by Railway so Django's CSRF,
 # secure-cookie and request-security checks work behind its TLS proxy.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
