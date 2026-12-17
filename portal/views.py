@@ -341,11 +341,8 @@ def _next_membership_number():
 
 def member_register(request):
     from .nigeria_locations import STATE_LGAS
-    _activate_legacy_single_approvals()
-    _ensure_member_access_schema()
-    _assign_membership_numbers()
-    _activate_legacy_single_approvals()
     if request.method == "POST":
+        _ensure_member_access_schema()
         form = MemberRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
             member = form.save(commit=False)
@@ -363,12 +360,8 @@ def member_register(request):
             return redirect("home")
     else:
         form = MemberRegistrationForm()
-    registered_members = Member.objects.order_by("-joined_at", "-pk")[:100]
-    approval_access = _is_membership_approver(request.user)
     return render(request, "portal/member_register.html", {
         "form": form, "state_lgas": STATE_LGAS,
-        "registered_members": registered_members,
-        "approval_access": approval_access,
     })
 
 @login_required
@@ -503,21 +496,37 @@ def member_detail(request, pk):
 
 @login_required
 def member_profile_edit(request):
-    _ensure_profile_change_schema()
+    """Edit the existing member row linked to this login; never create a new profile."""
+    from django.db import transaction
+    from .forms import MemberRegistrationForm
+
     member = get_object_or_404(Member, user=request.user)
     if request.method == "POST":
-        form = MemberProfileChangeForm(request.POST, request.FILES)
+        form = MemberRegistrationForm(request.POST, request.FILES, instance=member)
         if form.is_valid():
-            if MemberProfileChangeRequest.objects.filter(member=member, status="PENDING").exists():
-                messages.warning(request, "You already have a profile update awaiting approval.")
-            else:
-                d = form.cleaned_data
-                change = MemberProfileChangeRequest.objects.create(member=member, proposed_phone=d["phone"], proposed_email=d["email"], proposed_address=d["address"], proposed_birthday_reminder_visible=d["birthday_reminder_visible"], proposed_photograph=d.get("photograph"))
-                _audit_event(request.user, "PROFILE_CHANGE_SUBMITTED", "Member", member.pk, "Member submitted profile changes for administrative approval.")
-                messages.success(request, "Your profile changes have been submitted for approval.")
-                return redirect("member_detail", pk=member.pk)
+            old_photo_name = member.photograph.name if member.photograph else ""
+            with transaction.atomic():
+                updated = form.save(commit=False)
+                # Membership identity, approvals, status, and account linkage are immutable here.
+                updated.user = request.user
+                updated.membership_no = member.membership_no
+                updated.status = member.status
+                updated.secretary_approved = member.secretary_approved
+                updated.chairman_approved = member.chairman_approved
+                updated.save()
+                form.save_m2m()
+            new_photo_name = updated.photograph.name if updated.photograph else ""
+            if old_photo_name and old_photo_name != new_photo_name:
+                try:
+                    member.photograph.storage.delete(old_photo_name)
+                except Exception:
+                    pass
+            _audit_event(request.user, "MEMBER_PROFILE_UPDATED", "Member", member.pk,
+                         "Member updated their existing registration details and/or passport photograph.")
+            messages.success(request, "Your existing membership profile has been updated successfully.")
+            return redirect("dashboard")
     else:
-        form = MemberProfileChangeForm(initial={"phone":member.phone, "email":member.email, "address":member.address, "birthday_reminder_visible":member.birthday_reminder_visible})
+        form = MemberRegistrationForm(instance=member)
     return render(request, "portal/member_profile_edit.html", {"form":form, "member":member})
 
 @login_required
@@ -660,49 +669,43 @@ def manage_user_permissions(request):
     })
 
 def create_member_account(request):
-    """Self-service login for an ACTIVE member approved by an authorised officer, verified by registered phone."""
+    """Create a normal portal login for an active member after identity matching."""
+    import hashlib
+    import re
     from django.contrib.auth.models import User
     from django.contrib.auth.password_validation import validate_password
     from django.core.exceptions import ValidationError
     from django.contrib.auth import login
-    _ensure_member_access_schema()
-    _assign_membership_numbers()
-    _activate_legacy_single_approvals()
-    # Repair legacy member rows with blank full_name before either displaying
-    # the sign-up page or attempting to match a submitted name.
-    _backfill_missing_member_full_names()
+    from django.core.cache import cache
+
     if request.method == "POST":
+        # Rate-limit failed identity checks to slow automated guessing.
+        remote_ip = request.META.get("REMOTE_ADDR", "unknown")
         member_name = _normalise_member_name(request.POST.get("member_name", ""))
         phone = request.POST.get("phone", "").strip()
+        # Include the submitted identity in the key so a shared hosting proxy
+        # does not cause one visitor to throttle every other visitor.
+        fingerprint = "|".join((remote_ip, member_name.casefold(), _normalise_member_phone(phone)))
+        throttle_key = "member-signup:" + hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
+        attempts = cache.get(throttle_key, 0)
+        if attempts >= 8:
+            messages.error(request, "Too many unsuccessful attempts. Please try again in 15 minutes.")
+            return render(request, "portal/create_member_account.html", status=429)
+
+        _ensure_member_access_schema()
+
         username = request.POST.get("username", "").strip()
         password1 = request.POST.get("password1", "")
         password2 = request.POST.get("password2", "")
-        member = None
-        if member_name:
-            # An ACTIVE membership record means an authorised officer has
-            # approved it. A single approval by Admin, Superuser, Chairman or
-            # Secretary is sufficient; legacy one-flag approvals are activated
-            # by _activate_legacy_single_approvals() above.
-            # Name matching uses portal_member.full_name only and ignores
-            # token order. Phone verification remains compulsory.
-            eligible_members = (Member.objects.filter(
-                status="ACTIVE", user__isnull=True
-            ).only("id", "full_name", "phone").order_by("pk"))
-            submitted_tokens = _member_name_tokens(member_name)
-            submitted_phone = _normalise_member_phone(phone)
-            member = next(
-                (candidate for candidate in eligible_members
-                 if submitted_tokens
-                 and _member_name_tokens(candidate.full_name) == submitted_tokens
-                 and submitted_phone
-                 and _normalise_member_phone(candidate.phone) == submitted_phone),
-                None
-            )
+
+        valid_phone = bool(re.fullmatch(r"(?:0\d{10}|234\d{10})", _normalise_member_phone(phone)))
+        valid_name = bool(member_name and len(member_name) <= 180 and len(member_name.split()) >= 2)
+        valid_username = bool(re.fullmatch(r"[A-Za-z0-9._@+-]{3,150}", username))
         errors = []
-        if not member:
-            errors.append("Not Registered Member")
-        if not username or User.objects.filter(username__iexact=username).exists():
-            errors.append("Choose an unused username.")
+        if not valid_name or not valid_phone:
+            errors.append("The membership details could not be verified. Check your registered full name and phone number.")
+        if not valid_username or User.objects.filter(username__iexact=username).exists():
+            errors.append("Choose a valid, unused username (3–150 letters, numbers or . _ @ + - characters).")
         if not password1:
             errors.append("Enter a password for your member login.")
         if password1 != password2:
@@ -712,32 +715,78 @@ def create_member_account(request):
                 validate_password(password1)
             except ValidationError as exc:
                 errors.extend(exc.messages)
+
+        member = None
+        if not errors:
+            submitted_tokens = _member_name_tokens(member_name)
+            submitted_phone = _normalise_member_phone(phone)
+            eligible_members = Member.objects.filter(
+                status="ACTIVE", user__isnull=True
+            ).only("id", "full_name", "phone").order_by("pk")
+            member = next(
+                (candidate for candidate in eligible_members
+                 if _member_name_tokens(candidate.full_name) == submitted_tokens
+                 and _normalise_member_phone(candidate.phone) == submitted_phone),
+                None,
+            )
+            if not member:
+                errors.append("The membership details could not be verified. Check your registered full name and phone number.")
+
         if errors:
+            cache.set(throttle_key, attempts + 1, 15 * 60)
             for error in errors:
                 messages.error(request, error)
         else:
-            with transaction.atomic():
-                member = Member.objects.select_for_update().get(pk=member.pk, user__isnull=True)
-                user = User.objects.create_user(username=username, password=password1,
-                    email=member.email or "", first_name=member.first_name, last_name=member.surname)
-                member.user = user
-                member.save(update_fields=["user", "full_name"])
-                # Apply any Django permissions pre-assigned to the member profile.
-                try:
-                    from django.contrib.auth.models import Permission
-                    import json
-                    module_codes = json.loads(member.access_modules or "[]")
-                    if "finance" in module_codes:
-                        user.user_permissions.add(*Permission.objects.filter(codename__in=["view_payment", "view_financialassessment"]))
-                    if "thrift" in module_codes:
-                        user.user_permissions.add(*Permission.objects.filter(codename__in=["view_thriftmember", "view_thriftpayment"]))
-                except Exception:
-                    pass
-                AuditTrail.objects.create(actor=user, action="ACCOUNT_CREATED", model_name="Member",
-                    object_id=str(member.pk), description="Approved member created own portal login; stored access profile retained.")
-            login(request, user)
-            messages.success(request, "Your member login has been created.")
-            return redirect("dashboard")
+            try:
+                with transaction.atomic():
+                    # Lock and re-check to prevent duplicate accounts for one member.
+                    locked_member = Member.objects.select_for_update().filter(
+                        pk=member.pk, status="ACTIVE", user__isnull=True
+                    ).first()
+                    if not locked_member:
+                        raise ValueError("This membership is already linked to an account.")
+                    if User.objects.filter(username__iexact=username).exists():
+                        raise ValueError("That username is already in use.")
+                    user = User.objects.create_user(
+                        username=username,
+                        password=password1,
+                        email=locked_member.email or "",
+                        first_name=locked_member.first_name,
+                        last_name=locked_member.surname,
+                    )
+                    locked_member.user = user
+                    locked_member.save(update_fields=["user"])
+                    # Only apply module permissions explicitly assigned by an administrator.
+                    try:
+                        import json
+                        from django.contrib.auth.models import Permission
+                        module_codes = json.loads(locked_member.access_modules or "[]")
+                        if not isinstance(module_codes, list):
+                            module_codes = []
+                        if "finance" in module_codes:
+                            user.user_permissions.add(*Permission.objects.filter(
+                                codename__in=["view_payment", "view_financialassessment"]
+                            ))
+                        if "thrift" in module_codes:
+                            user.user_permissions.add(*Permission.objects.filter(
+                                codename__in=["view_thriftmember", "view_thriftpayment"]
+                            ))
+                    except (ValueError, TypeError):
+                        # Malformed legacy permission data grants no permissions.
+                        pass
+                    AuditTrail.objects.create(
+                        actor=None, action="ACCOUNT_CREATED", model_name="Member",
+                        object_id=str(locked_member.pk),
+                        description="A member self-service portal account was created.",
+                    )
+                cache.delete(throttle_key)
+                login(request, user)
+                messages.success(request, "Your member login has been created.")
+                return redirect("dashboard")
+            except (ValueError, IntegrityError) as exc:
+                cache.set(throttle_key, attempts + 1, 15 * 60)
+                messages.error(request, str(exc) if isinstance(exc, ValueError) else "The account could not be created because the username or membership is already linked.")
+
     return render(request, "portal/create_member_account.html")
 
 @login_required

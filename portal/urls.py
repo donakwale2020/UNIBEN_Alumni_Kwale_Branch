@@ -1,5 +1,5 @@
 from django.urls import path
-from django.contrib.auth import views as auth_views
+from .auth_views import SafeLoginView
 from . import views
 urlpatterns = [
 
@@ -59,8 +59,8 @@ urlpatterns = [
  path("finance/reconciliation/upload/", views.upload_bank_statement, name="upload_bank_statement"),
  path("finance/reconciliation/match/<int:line_id>/", views.match_bank_statement_line, name="match_bank_statement_line"),
  path("finance/reconciliation/unmatch/<int:line_id>/", views.unmatch_bank_statement_line, name="unmatch_bank_statement_line"),
- path("login/", auth_views.LoginView.as_view(template_name="portal/login.html"), name="login"),
+ path("login/", SafeLoginView.as_view(), name="login"),
  # Backward-compatible alias for older links and Django's former default path.
- path("accounts/login/", auth_views.LoginView.as_view(template_name="portal/login.html"), name="legacy_account_login"),
+ path("accounts/login/", SafeLoginView.as_view(), name="legacy_account_login"),
  path("logout/", auth_views.LogoutView.as_view(), name="logout"),
 ]
