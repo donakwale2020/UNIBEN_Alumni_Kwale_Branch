@@ -185,6 +185,66 @@ def reconcile_contenttypes_migrations():
         )
 
 
+
+def reconcile_existing_addfield_migrations():
+    """Fake only unapplied AddField-only migrations whose columns already exist.
+
+    Imported Railway schemas can contain columns that Django's generated,
+    not-yet-recorded follow-up migration is about to add.  MySQL then raises
+    error 1060 (Duplicate column name).  We adopt such a migration only when
+    every operation is an AddField and every target column is already present.
+    Mixed migrations are deliberately left to Django; no table or data is
+    altered by this check.
+    """
+    from django.db.migrations.loader import MigrationLoader
+    from django.db.migrations.operations.fields import AddField
+
+    apps, connection, tables, applied = django_database_state()
+    loader = MigrationLoader(connection)
+    candidates = []
+    for key in loader.graph.leaf_nodes():
+        for migration_key in loader.graph.forwards_plan(key):
+            if migration_key in applied:
+                continue
+            migration = loader.disk_migrations.get(migration_key)
+            if migration is None or not migration.operations:
+                continue
+            if not all(isinstance(operation, AddField) for operation in migration.operations):
+                continue
+
+            all_columns_present = True
+            for operation in migration.operations:
+                try:
+                    model = apps.get_model(migration.app_label, operation.model_name)
+                except LookupError:
+                    all_columns_present = False
+                    break
+                table = model._meta.db_table
+                if table not in tables:
+                    all_columns_present = False
+                    break
+                with connection.cursor() as cursor:
+                    columns = {
+                        column.name for column in
+                        connection.introspection.get_table_description(cursor, table)
+                    }
+                if operation.field.column not in columns:
+                    all_columns_present = False
+                    break
+
+            if all_columns_present:
+                candidates.append(migration_key)
+
+    for app_label, migration_name in candidates:
+        print(
+            "[Railway startup] Existing database columns already satisfy "
+            f"{app_label}.{migration_name}; recording this AddField-only "
+            "migration as applied without altering data.",
+            flush=True,
+        )
+        run_manage("migrate", app_label, migration_name, "--fake", "--noinput")
+        _, connection, tables, applied = django_database_state()
+
 def main():
     raw_port = os.environ.get("PORT", "8000").strip()
     try:
@@ -201,6 +261,7 @@ def main():
     # exist, only the absent model table is created; existing 50 are untouched.
     ensure_missing_portal_tables()
     reconcile_contenttypes_migrations()
+    reconcile_existing_addfield_migrations()
 
     # All initial portal tables now exist, so --fake-initial records the
     # initial migration instead of replaying CREATE TABLE statements.
