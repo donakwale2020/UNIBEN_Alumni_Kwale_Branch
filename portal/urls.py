@@ -1,4 +1,5 @@
 from django.urls import path
+from django.contrib.auth import views as auth_views
 from .auth_views import SafeLoginView
 from . import views
 urlpatterns = [
