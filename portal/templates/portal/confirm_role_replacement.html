@@ -1,0 +1,14 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>Confirm Executive Role Replacement</h1><p>Only one account may hold each of these executive roles.</p></div></section>
+<div class="container py-5"><div class="form-shell">
+<div class="alert alert-warning"><strong>Confirmation required.</strong> The selected account is about to receive an exclusive executive role that is currently assigned to another account. Continuing transfers the outgoing account's complete group/role assignments and direct permissions to the selected account, then removes those assignments from the outgoing account. The outgoing login itself is retained.</div>
+<p><strong>Incoming account:</strong> {{ target_label }}</p>
+<p><strong>Exclusive role(s):</strong> {{ protected_roles|join:", " }}</p>
+<h5>Account(s) whose roles and permissions will be transferred</h5>
+<ul>{% for account in conflicting_accounts %}<li>{{ account.username }}{% if account.get_full_name %} — {{ account.get_full_name }}{% endif %}</li>{% endfor %}</ul>
+<form method="post">{% csrf_token %}<input type="hidden" name="confirm_role_replacement" value="1">
+<button class="btn btn-danger" type="submit">Confirm Replacement and Transfer Roles / Permissions</button>
+<a class="btn btn-outline-secondary" href="{% url 'manage_user_permissions' %}">Cancel</a></form>
+</div></div>
+{% endblock %}

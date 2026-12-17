@@ -642,63 +642,169 @@ def create_staff_account(request):
 
 @login_required
 def manage_user_permissions(request):
-    """Create or update the one login assigned to a registered member."""
+    """Create member logins or edit any account's groups and direct permissions."""
     from django.contrib.auth.models import User, Group, Permission
     from django.contrib.auth.password_validation import validate_password
     from django.core.exceptions import ValidationError
-    if not _content_manager_required(request.user):
-        raise PermissionDenied("Only an Admin or Superuser can manage user accounts and permissions.")
+    import re
+
+    actor_groups = _normalised_group_names(request.user)
+    if not (_is_system_admin(request.user) or "chairman" in actor_groups):
+        raise PermissionDenied("Only Admin, Chairman or Superuser can manage account permissions.")
+
     groups = Group.objects.all().order_by("name")
-    permissions = Permission.objects.select_related("content_type").order_by("content_type__app_label", "content_type__model", "codename")
+    permissions = Permission.objects.select_related("content_type").order_by(
+        "content_type__app_label", "content_type__model", "codename"
+    )
     members = Member.objects.select_related("user").order_by("full_name")
-    if request.method == "POST":
-        member = get_object_or_404(Member, pk=request.POST.get("member_id"))
-        username = request.POST.get("username", "").strip()
-        email = request.POST.get("email", "").strip()
-        password = request.POST.get("password1", "")
-        confirm = request.POST.get("password2", "")
-        is_staff = request.POST.get("is_staff") == "on"
-        selected_groups = request.POST.getlist("groups")
-        selected_permissions = request.POST.getlist("permissions")
-        errors = []
-        user = member.user
-        if user is None:
+    users = User.objects.prefetch_related("groups", "user_permissions").order_by("username")
+    exclusive_roles = {"chairman", "secretary", "treasurer", "financialsecretary"}
+
+    def role_key(value):
+        return re.sub(r"[^a-z]", "", (value or "").casefold())
+
+    def selected_role_conflicts(target, group_ids):
+        chosen_groups = list(Group.objects.filter(pk__in=group_ids))
+        protected_groups = [g for g in chosen_groups if role_key(g.name) in exclusive_roles]
+        conflict_map = {}
+        for group in protected_groups:
+            for old_user in User.objects.filter(groups=group).exclude(pk=target.pk if target else None).distinct():
+                conflict_map[old_user.pk] = old_user
+        return list(conflict_map.values()), protected_groups
+
+    def finish_save(payload, confirmed=False):
+        member = get_object_or_404(Member, pk=payload["member_id"]) if payload.get("member_id") else None
+        target = User.objects.filter(pk=payload.get("target_user_id")).first() if payload.get("target_user_id") else None
+        if target is None and member is not None:
+            target = member.user
+        if target is None:
+            if member is None:
+                raise ValueError("Every new account must be associated with a registered member.")
+            username = payload.get("username", "").strip()
             if not username or User.objects.filter(username__iexact=username).exists():
-                errors.append("Enter a unique username.")
-            if not password: errors.append("Enter a password.")
-            if password != confirm: errors.append("The passwords do not match.")
-            if password:
-                try: validate_password(password)
-                except ValidationError as exc: errors.extend(exc.messages)
-        if errors:
-            for error in errors: messages.error(request, error)
-        else:
-            with transaction.atomic():
-                if user is None:
-                    user = User.objects.create_user(username=username, email=email,
-                        password=password, is_staff=is_staff,
-                        first_name=member.first_name, last_name=member.surname)
-                    member.user = user
-                    member.save(update_fields=["user"])
-                else:
-                    # Existing Chairman/Secretary/etc login is updated, not duplicated.
-                    if email: user.email = email
-                    user.is_staff = user.is_staff or is_staff
-                    user.save(update_fields=["email", "is_staff"])
-                allowed_groups = Group.objects.filter(pk__in=selected_groups)
-                user.groups.set(allowed_groups)
-                allowed_permissions = Permission.objects.filter(pk__in=selected_permissions)
-                user.user_permissions.set(allowed_permissions)
-                AuditTrail.objects.create(actor=request.user, action="CREATE_OR_UPDATE_USER_WITH_PERMISSIONS",
-                    model_name="User", object_id=str(user.pk),
-                    description=f"Linked {member.full_name} to {user.username}; staff={user.is_staff}; groups={', '.join(allowed_groups.values_list('name', flat=True))}.")
-            messages.success(request, f"Permissions saved for {member.full_name}. The existing account was reused where one was already linked.")
+                raise ValueError("Enter a unique username for the new account.")
+            password = payload.get("password1", "")
+            if not password or password != payload.get("password2", ""):
+                raise ValueError("Enter matching passwords for the new account.")
+            try:
+                validate_password(password)
+            except ValidationError as exc:
+                raise ValueError(" ".join(exc.messages))
+        elif member is None and not payload.get("target_user_id"):
+            raise ValueError("Select a registered member or an existing account.")
+
+        group_ids = payload.get("group_ids", [])
+        conflicts, chosen_protected = selected_role_conflicts(target, group_ids)
+        if conflicts and not confirmed:
+            request.session["pending_account_permission_change"] = payload
+            request.session["pending_account_permission_conflicts"] = [u.pk for u in conflicts]
+            return None, conflicts
+
+        with transaction.atomic():
+            if target is None:
+                target = User.objects.create_user(
+                    username=payload["username"].strip(),
+                    email=payload.get("email", "").strip(),
+                    password=payload["password1"],
+                    is_staff=payload.get("is_staff") == "1",
+                    first_name=member.first_name if member else "",
+                    last_name=member.surname if member else "",
+                )
+            else:
+                if payload.get("email"):
+                    target.email = payload["email"].strip()
+                target.is_staff = payload.get("is_staff") == "1" or target.is_staff
+                target.save(update_fields=["email", "is_staff"])
+
+            # On confirmed replacement, preserve the outgoing officer's complete
+            # role and direct-permission set on the incoming account. The old
+            # account remains available but loses the transferred privileges.
+            transferred_groups, transferred_perms = set(), set()
+            if confirmed:
+                for old_user in conflicts:
+                    transferred_groups.update(old_user.groups.values_list("pk", flat=True))
+                    transferred_perms.update(old_user.user_permissions.values_list("pk", flat=True))
+                if transferred_groups:
+                    target.groups.add(*Group.objects.filter(pk__in=transferred_groups))
+                if transferred_perms:
+                    target.user_permissions.add(*Permission.objects.filter(pk__in=transferred_perms))
+                for old_user in conflicts:
+                    old_user.groups.clear()
+                    old_user.user_permissions.clear()
+
+            # The account editor is authoritative: selected roles and permissions
+            # are applied as the final requested set, plus transferred privileges.
+            final_group_ids = set(int(x) for x in group_ids)
+            final_perm_ids = set(int(x) for x in payload.get("permission_ids", []))
+            if confirmed:
+                final_group_ids.update(transferred_groups)
+                final_perm_ids.update(transferred_perms)
+            target.groups.set(Group.objects.filter(pk__in=final_group_ids))
+            target.user_permissions.set(Permission.objects.filter(pk__in=final_perm_ids))
+
+            if member and member.user_id != target.pk:
+                # Never silently replace an already-linked member login.
+                if member.user_id:
+                    raise ValueError(f"{member.full_name} is already linked to another login. Select that existing account instead.")
+                other_member = Member.objects.filter(user=target).exclude(pk=member.pk).first()
+                if other_member:
+                    raise ValueError(f"This account is already linked to {other_member.full_name}.")
+                member.user = target
+                member.save(update_fields=["user"])
+
+            role_names = ", ".join(target.groups.values_list("name", flat=True))
+            AuditTrail.objects.create(
+                actor=request.user, action="CREATE_OR_UPDATE_USER_WITH_PERMISSIONS",
+                model_name="User", object_id=str(target.pk),
+                description=f"Saved permissions for {target.username}; groups={role_names}; replaced_accounts={','.join(str(x.pk) for x in conflicts) if confirmed else 'none'}.",
+            )
+        return target, []
+
+    if request.method == "POST":
+        if request.POST.get("confirm_role_replacement") == "1":
+            payload = request.session.pop("pending_account_permission_change", None)
+            conflict_ids = request.session.pop("pending_account_permission_conflicts", [])
+            if not payload:
+                messages.error(request, "The replacement request expired. Please select the account and submit again.")
+                return redirect("manage_user_permissions")
+            conflicts = list(User.objects.filter(pk__in=conflict_ids))
+            try:
+                target, _ = finish_save(payload, confirmed=True)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect("manage_user_permissions")
+            messages.success(request, f"Role replacement completed. {target.username} now holds the selected role(s) and the former account's roles and direct permissions. The former account remains but has had those permissions removed.")
             return redirect("manage_user_permissions")
-    users = User.objects.prefetch_related("groups").order_by("username")
+
+        payload = {
+            "member_id": request.POST.get("member_id", "").strip(),
+            "target_user_id": request.POST.get("target_user_id", "").strip(),
+            "username": request.POST.get("username", "").strip(),
+            "email": request.POST.get("email", "").strip(),
+            "password1": request.POST.get("password1", ""),
+            "password2": request.POST.get("password2", ""),
+            "is_staff": "1" if request.POST.get("is_staff") == "on" else "0",
+            "group_ids": request.POST.getlist("groups"),
+            "permission_ids": request.POST.getlist("permissions"),
+        }
+        try:
+            target, conflicts = finish_save(payload)
+            if conflicts:
+                return render(request, "portal/confirm_role_replacement.html", {
+                    "target_label": payload["username"] or (target.username if target else "new account"),
+                    "conflicting_accounts": conflicts,
+                    "protected_roles": [g.name for g in Group.objects.filter(pk__in=payload["group_ids"]) if role_key(g.name) in exclusive_roles],
+                })
+            messages.success(request, "Account and permissions saved. Existing member logins are reused.")
+            return redirect("manage_user_permissions")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+
+    selected_user = User.objects.filter(pk=request.GET.get("account_id")).first() if request.GET.get("account_id") else None
     return render(request, "portal/manage_user_permissions.html", {
         "groups": groups, "permissions": permissions, "users": users, "members": members,
+        "selected_user": selected_user,
     })
-
 
 def create_member_account(request):
     """Create a normal portal login for an active member after identity matching."""
