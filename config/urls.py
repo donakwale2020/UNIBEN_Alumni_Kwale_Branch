@@ -8,8 +8,11 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", include("portal.urls")),
 ]
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-
-# Serve uploaded media (including member photographs) from MEDIA_ROOT on Railway.
-urlpatterns += [re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT})]
+# Serve uploaded media in development and on Railway. In production, point
+# MEDIA_ROOT at a mounted persistent Railway Volume (recommended: /data/media).
+# Django's static-file server is used here because this project has no external
+# object-storage provider configured. The path is constrained by django's
+# safe_join inside django.views.static.serve.
+urlpatterns += [
+    re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
+]

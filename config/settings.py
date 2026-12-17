@@ -155,7 +155,11 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
-MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", str(BASE_DIR / "media"))).expanduser()
+# On Railway, uploaded member photographs must live on a mounted persistent
+# volume. Set MEDIA_ROOT=/data/media and mount a Railway Volume at /data.
+# Keep the local development default unchanged.
+_default_media_root = "/data/media" if _is_railway else str(BASE_DIR / "media")
+MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", _default_media_root)).expanduser()
 MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Use the actual login route defined in portal/urls.py. Without LOGIN_URL,

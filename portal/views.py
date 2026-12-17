@@ -647,38 +647,59 @@ def my_member_profile(request):
 
 @login_required
 def member_profile_edit(request):
-    """Edit the existing member row linked to this login; never create a new profile."""
-    from django.db import transaction
+    """Safely update the existing member row linked to this login."""
+    import logging
+    from django.db import transaction, DatabaseError
+    from django.core.exceptions import ValidationError
     from .forms import MemberRegistrationForm
 
+    logger = logging.getLogger(__name__)
     member = get_object_or_404(Member, user=request.user)
     if request.method == "POST":
         form = MemberRegistrationForm(request.POST, request.FILES, instance=member)
         if form.is_valid():
             old_photo_name = member.photograph.name if member.photograph else ""
-            with transaction.atomic():
-                updated = form.save(commit=False)
-                # Membership identity, approvals, status, and account linkage are immutable here.
-                updated.user = request.user
-                updated.membership_no = member.membership_no
-                updated.status = member.status
-                updated.secretary_approved = member.secretary_approved
-                updated.chairman_approved = member.chairman_approved
-                updated.save()
-                form.save_m2m()
-            new_photo_name = updated.photograph.name if updated.photograph else ""
-            if old_photo_name and old_photo_name != new_photo_name:
+            try:
+                with transaction.atomic():
+                    updated = form.save(commit=False)
+                    # Identity, approval state and account linkage are never editable here.
+                    updated.user = request.user
+                    updated.membership_no = member.membership_no
+                    updated.status = member.status
+                    updated.secretary_approved = member.secretary_approved
+                    updated.chairman_approved = member.chairman_approved
+                    updated.save()
+                    form.save_m2m()
+
+                new_photo_name = updated.photograph.name if updated.photograph else ""
+                # Delete the old image only after the database transaction commits.
+                if old_photo_name and old_photo_name != new_photo_name:
+                    storage = member.photograph.storage
+                    transaction.on_commit(lambda: storage.delete(old_photo_name))
+
                 try:
-                    member.photograph.storage.delete(old_photo_name)
+                    _audit_event(
+                        request.user, "MEMBER_PROFILE_UPDATED", "Member", member.pk,
+                        "Member updated their existing registration details and/or passport photograph."
+                    )
                 except Exception:
-                    pass
-            _audit_event(request.user, "MEMBER_PROFILE_UPDATED", "Member", member.pk,
-                         "Member updated their existing registration details and/or passport photograph.")
-            messages.success(request, "Your existing membership profile has been updated successfully.")
-            return redirect("dashboard")
+                    # Audit failure must not turn a successfully saved profile into a 500.
+                    logger.exception("Member profile saved, but audit event could not be recorded.")
+
+                messages.success(request, "Your existing membership profile has been updated successfully.")
+                return redirect("dashboard")
+            except Exception:
+                logger.exception("Member profile update failed for member_id=%s", member.pk)
+                messages.error(
+                    request,
+                    "Your profile could not be saved. Please check the photograph file and try again. "
+                    "If the problem continues, contact the administrator."
+                )
+        else:
+            messages.error(request, "Please correct the highlighted fields and try again.")
     else:
         form = MemberRegistrationForm(instance=member)
-    return render(request, "portal/member_profile_edit.html", {"form":form, "member":member})
+    return render(request, "portal/member_profile_edit.html", {"form": form, "member": member})
 
 @login_required
 def member_profile_change_requests(request):
