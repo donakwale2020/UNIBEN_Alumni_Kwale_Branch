@@ -819,7 +819,9 @@ def create_member_account(request):
     if request.method == "POST":
         # Rate-limit failed identity checks to slow automated guessing.
         remote_ip = request.META.get("REMOTE_ADDR", "unknown")
-        member_name = _normalise_member_name(request.POST.get("member_name", ""))
+        member_id = request.POST.get("member_id", "").strip()
+        selected_member = Member.objects.filter(pk=member_id, status="ACTIVE", user__isnull=True).first() if member_id.isdigit() else None
+        member_name = _normalise_member_name(selected_member.full_name if selected_member else "")
         phone = request.POST.get("phone", "").strip()
         # Include the submitted identity in the key so a shared hosting proxy
         # does not cause one visitor to throttle every other visitor.
@@ -828,7 +830,9 @@ def create_member_account(request):
         attempts = cache.get(throttle_key, 0)
         if attempts >= 8:
             messages.error(request, "Too many unsuccessful attempts. Please try again in 15 minutes.")
-            return render(request, "portal/create_member_account.html", status=429)
+            return render(request, "portal/create_member_account.html", {
+                "eligible_members": Member.objects.filter(status="ACTIVE", user__isnull=True).order_by("full_name")
+            }, status=429)
 
         _ensure_member_access_schema()
 
@@ -837,7 +841,7 @@ def create_member_account(request):
         password2 = request.POST.get("password2", "")
 
         valid_phone = bool(re.fullmatch(r"(?:0\d{10}|234\d{10})", _normalise_member_phone(phone)))
-        valid_name = bool(member_name and len(member_name) <= 180 and len(member_name.split()) >= 2)
+        valid_name = bool(selected_member and member_name and len(member_name) <= 180 and len(member_name.split()) >= 2)
         valid_username = bool(re.fullmatch(r"[A-Za-z0-9._@+-]{3,150}", username))
         errors = []
         if not valid_name or not valid_phone:
@@ -856,19 +860,11 @@ def create_member_account(request):
 
         member = None
         if not errors:
-            submitted_tokens = _member_name_tokens(member_name)
             submitted_phone = _normalise_member_phone(phone)
-            eligible_members = Member.objects.filter(
-                status="ACTIVE", user__isnull=True
-            ).only("id", "full_name", "phone").order_by("pk")
-            member = next(
-                (candidate for candidate in eligible_members
-                 if _member_name_tokens(candidate.full_name) == submitted_tokens
-                 and _normalise_member_phone(candidate.phone) == submitted_phone),
-                None,
-            )
+            if selected_member and _normalise_member_phone(selected_member.phone) == submitted_phone:
+                member = selected_member
             if not member:
-                errors.append("The membership details could not be verified. Check your registered full name and phone number.")
+                errors.append("The membership details could not be verified. Select your registered name and enter the phone number on that membership record.")
 
         if errors:
             cache.set(throttle_key, attempts + 1, 15 * 60)
@@ -925,7 +921,9 @@ def create_member_account(request):
                 cache.set(throttle_key, attempts + 1, 15 * 60)
                 messages.error(request, str(exc) if isinstance(exc, ValueError) else "The account could not be created because the username or membership is already linked.")
 
-    return render(request, "portal/create_member_account.html")
+    return render(request, "portal/create_member_account.html", {
+        "eligible_members": Member.objects.filter(status="ACTIVE", user__isnull=True).order_by("full_name")
+    })
 
 @login_required
 def assign_member_permissions(request):
@@ -1005,6 +1003,7 @@ def dashboard(request):
         "registered_total": Member.objects.count(),
         "active_total": Member.objects.filter(status="ACTIVE").count(),
         "pending_members_total": Member.objects.filter(status="PENDING").count(),
+        "pending_membership_applications": Member.objects.filter(status="PENDING").order_by("joined_at", "full_name") if _is_membership_approver(request.user) else Member.objects.none(),
         "graduation_stats": Member.objects.filter(status="ACTIVE").exclude(graduation_year__isnull=True).values("graduation_year").annotate(total=Count("id")).order_by("-graduation_year"),
         "department_stats": Member.objects.filter(status="ACTIVE").exclude(department="").values("department").annotate(total=Count("id")).order_by("department"),
         "thrift_member": thrift_member,
