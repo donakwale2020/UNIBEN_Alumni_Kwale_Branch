@@ -1,0 +1,25 @@
+{% extends 'portal/base.html' %}
+{% block title %}My Complete Member Profile{% endblock %}
+{% block content %}
+<section class="page-hero"><div class="container py-4"><h1>My Complete Member Profile</h1><p>Full details currently saved in the membership register.</p></div></section>
+<div class="container py-5"><div class="content-card">
+<div class="d-flex flex-wrap align-items-center gap-4 mb-4">
+{% if member.photograph %}<img src="{{ member.photograph.url }}" alt="{{ member.full_name }}" class="rounded-circle" style="width:150px;height:150px;object-fit:cover" loading="eager">{% else %}<div class="avatar avatar-empty" style="width:150px;height:150px;font-size:2.5rem">{{ member.full_name|first|upper }}</div>{% endif %}
+<div><h2>{{ member.full_name }}</h2><p class="mb-1"><strong>Membership No:</strong> {{ member.membership_no }}</p><p class="mb-1"><strong>Status:</strong> {{ member.get_status_display }}</p><p class="mb-0"><strong>Date Joined:</strong> {{ member.joined_at|date:"d F Y" }}</p></div>
+</div>
+<h4>Personal Details</h4><div class="table-responsive"><table class="table table-bordered"><tbody>
+<tr><th>First Name</th><td>{{ member.first_name|default:"—" }}</td><th>Other Name</th><td>{{ member.other_name|default:"—" }}</td></tr>
+<tr><th>Surname</th><td>{{ member.surname|default:"—" }}</td><th>Former Name</th><td>{{ member.former_name|default:"—" }}</td></tr>
+<tr><th>Date of Birth</th><td>{{ member.date_of_birth|date:"d F Y"|default:"—" }}</td><th>Phone</th><td>{{ member.phone|default:"—" }}</td></tr>
+<tr><th>Email</th><td>{{ member.email|default:"—" }}</td><th>Address</th><td>{{ member.address|default:"—" }}</td></tr>
+<tr><th>State of Origin</th><td>{{ member.state_of_origin|default:"—" }}</td><th>LGA of Origin</th><td>{{ member.lga_of_origin|default:"—" }}</td></tr>
+</tbody></table></div>
+<h4 class="mt-4">Academic Details</h4><div class="table-responsive"><table class="table table-bordered"><tbody>
+<tr><th>Matriculation Number</th><td>{{ member.matric_number|default:"—" }}</td><th>Faculty</th><td>{{ member.faculty|default:"—" }}</td></tr>
+<tr><th>Department</th><td>{{ member.department|default:"—" }}</td><th>Course of Study</th><td>{{ member.course_of_study|default:"—" }}</td></tr>
+<tr><th>Qualification</th><td>{{ member.get_certificate_obtained_display|default:"—" }} {{ member.certificate_other }}</td><th>Graduation Year</th><td>{{ member.graduation_year|default:"—" }}</td></tr>
+</tbody></table></div>
+<h4 class="mt-4">Employment Details</h4><div class="table-responsive"><table class="table table-bordered"><tbody><tr><th>Occupation</th><td>{{ member.occupation|default:"—" }}</td><th>Employer</th><td>{{ member.employer|default:"—" }}</td></tr></tbody></table></div>
+<div class="mt-4"><a class="btn btn-gold" href="{% url 'member_profile_edit' %}">Update My Profile</a> <a class="btn btn-outline-purple" href="{% url 'password_change' %}">Change Password</a> <a class="btn btn-outline-secondary" href="{% url 'dashboard' %}">Back to Dashboard</a></div>
+</div></div>
+{% endblock %}

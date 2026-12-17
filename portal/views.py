@@ -494,6 +494,14 @@ def member_detail(request, pk):
         pending = MemberProfileChangeRequest.objects.filter(member=member, status="PENDING").first()
     return render(request, "portal/member_detail.html", {"member":member, "birthday_day_month":birthday, "is_owner":is_owner, "pending_profile_change":pending})
 
+
+@login_required
+def my_member_profile(request):
+    """Read-only view of the complete registration record linked to the current login."""
+    member = get_object_or_404(Member, user=request.user)
+    return render(request, "portal/my_member_profile.html", {"member": member})
+
+
 @login_required
 def member_profile_edit(request):
     """Edit the existing member row linked to this login; never create a new profile."""
@@ -585,50 +593,66 @@ def create_staff_account(request):
     if not (request.user.is_superuser or
             (request.user.is_staff and request.user.groups.filter(name="Admin").exists())):
         raise PermissionDenied
+    members = Member.objects.select_related("user").order_by("full_name")
     if request.method == "POST":
+        member = get_object_or_404(Member, pk=request.POST.get("member_id"))
         username=request.POST.get("username","").strip()
         email=request.POST.get("email","").strip()
         password=request.POST.get("password1","")
         confirm=request.POST.get("password2","")
         account_type=request.POST.get("account_type","ADMIN")
         errors=[]
-        if not username or User.objects.filter(username__iexact=username).exists(): errors.append("Enter a unique username.")
-        if not password: errors.append("Enter a password for this account.")
-        if password != confirm: errors.append("Passwords do not match.")
-        if password:
-            try: validate_password(password)
-            except ValidationError as exc: errors.extend(exc.messages)
-        if account_type not in ("ADMIN", "SUPERUSER"):
-            errors.append("Select a valid account type.")
-        if account_type == "SUPERUSER" and not request.user.is_superuser:
-            errors.append("Only an existing superuser can create another superuser.")
+        existing_user = member.user
+        if existing_user:
+            # Reuse the member's sole login; never create a parallel staff/member account.
+            user = existing_user
+        else:
+            user = None
+            if not username or User.objects.filter(username__iexact=username).exists(): errors.append("Enter a unique username.")
+            if not password: errors.append("Enter a password for this account.")
+            if password != confirm: errors.append("Passwords do not match.")
+            if password:
+                try: validate_password(password)
+                except ValidationError as exc: errors.extend(exc.messages)
+        if account_type not in ("ADMIN", "SUPERUSER"): errors.append("Select a valid account type.")
+        if account_type == "SUPERUSER" and not request.user.is_superuser: errors.append("Only an existing superuser can create another superuser.")
         if errors:
             for error in errors: messages.error(request,error)
         else:
-            user=User.objects.create_user(username=username,email=email,password=password,is_staff=True,
-                is_superuser=(account_type=="SUPERUSER"))
-            if account_type=="ADMIN":
-                group=Group.objects.filter(name="Admin").first()
-                if group: user.groups.add(group)
-            AuditTrail.objects.create(actor=request.user,action="CREATE_STAFF_ACCOUNT",model_name="User",
-                object_id=str(user.pk),description=f"Created {account_type} account {username}.")
-            messages.success(request,f"{account_type.title()} account created. Share login details securely.")
+            with transaction.atomic():
+                if user is None:
+                    user=User.objects.create_user(username=username,email=email,password=password,is_staff=True,
+                        is_superuser=(account_type=="SUPERUSER"))
+                    member.user=user
+                    member.save(update_fields=["user"])
+                else:
+                    user.is_staff = True
+                    if account_type == "SUPERUSER": user.is_superuser = True
+                    user.email = email or user.email
+                    user.save(update_fields=["is_staff","is_superuser","email"])
+                if account_type=="ADMIN":
+                    group=Group.objects.filter(name="Admin").first()
+                    if group: user.groups.add(group)
+                AuditTrail.objects.create(actor=request.user,action="CREATE_OR_ASSIGN_STAFF_ACCOUNT",model_name="User",
+                    object_id=str(user.pk),description=f"Assigned {account_type} access to {member.full_name} using account {user.username}.")
+            messages.success(request,f"{account_type.title()} access assigned to {member.full_name} using the member's existing account." if existing_user else f"{account_type.title()} account created and linked to {member.full_name}.")
             return redirect("content_manager")
-    return render(request,"portal/create_staff_account.html")
+    return render(request,"portal/create_staff_account.html",{"members":members})
 
 
 @login_required
 def manage_user_permissions(request):
-    """Create ordinary/staff users and assign approved groups and granular permissions."""
+    """Create or update the one login assigned to a registered member."""
     from django.contrib.auth.models import User, Group, Permission
     from django.contrib.auth.password_validation import validate_password
     from django.core.exceptions import ValidationError
     if not _content_manager_required(request.user):
         raise PermissionDenied("Only an Admin or Superuser can manage user accounts and permissions.")
-
     groups = Group.objects.all().order_by("name")
     permissions = Permission.objects.select_related("content_type").order_by("content_type__app_label", "content_type__model", "codename")
+    members = Member.objects.select_related("user").order_by("full_name")
     if request.method == "POST":
+        member = get_object_or_404(Member, pk=request.POST.get("member_id"))
         username = request.POST.get("username", "").strip()
         email = request.POST.get("email", "").strip()
         password = request.POST.get("password1", "")
@@ -637,36 +661,44 @@ def manage_user_permissions(request):
         selected_groups = request.POST.getlist("groups")
         selected_permissions = request.POST.getlist("permissions")
         errors = []
-        if not username or User.objects.filter(username__iexact=username).exists():
-            errors.append("Enter a unique username.")
-        if not password:
-            errors.append("Enter a password.")
-        if password != confirm:
-            errors.append("The passwords do not match.")
-        if password:
-            try:
-                validate_password(password)
-            except ValidationError as exc:
-                errors.extend(exc.messages)
+        user = member.user
+        if user is None:
+            if not username or User.objects.filter(username__iexact=username).exists():
+                errors.append("Enter a unique username.")
+            if not password: errors.append("Enter a password.")
+            if password != confirm: errors.append("The passwords do not match.")
+            if password:
+                try: validate_password(password)
+                except ValidationError as exc: errors.extend(exc.messages)
         if errors:
             for error in errors: messages.error(request, error)
         else:
             with transaction.atomic():
-                user = User.objects.create_user(username=username, email=email, password=password, is_staff=is_staff)
+                if user is None:
+                    user = User.objects.create_user(username=username, email=email,
+                        password=password, is_staff=is_staff,
+                        first_name=member.first_name, last_name=member.surname)
+                    member.user = user
+                    member.save(update_fields=["user"])
+                else:
+                    # Existing Chairman/Secretary/etc login is updated, not duplicated.
+                    if email: user.email = email
+                    user.is_staff = user.is_staff or is_staff
+                    user.save(update_fields=["email", "is_staff"])
                 allowed_groups = Group.objects.filter(pk__in=selected_groups)
                 user.groups.set(allowed_groups)
                 allowed_permissions = Permission.objects.filter(pk__in=selected_permissions)
                 user.user_permissions.set(allowed_permissions)
-                AuditTrail.objects.create(actor=request.user, action="CREATE_USER_WITH_PERMISSIONS",
+                AuditTrail.objects.create(actor=request.user, action="CREATE_OR_UPDATE_USER_WITH_PERMISSIONS",
                     model_name="User", object_id=str(user.pk),
-                    description=f"Created user {username}; staff={is_staff}; groups={', '.join(allowed_groups.values_list('name', flat=True))}.")
-            messages.success(request, f"User '{username}' was created and permissions assigned.")
+                    description=f"Linked {member.full_name} to {user.username}; staff={user.is_staff}; groups={', '.join(allowed_groups.values_list('name', flat=True))}.")
+            messages.success(request, f"Permissions saved for {member.full_name}. The existing account was reused where one was already linked.")
             return redirect("manage_user_permissions")
-
     users = User.objects.prefetch_related("groups").order_by("username")
     return render(request, "portal/manage_user_permissions.html", {
-        "groups": groups, "permissions": permissions, "users": users,
+        "groups": groups, "permissions": permissions, "users": users, "members": members,
     })
+
 
 def create_member_account(request):
     """Create a normal portal login for an active member after identity matching."""

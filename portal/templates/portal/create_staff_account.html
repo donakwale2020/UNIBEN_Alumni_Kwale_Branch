@@ -1,12 +1,14 @@
 {% extends 'portal/base.html' %}{% block content %}
-<section class="page-hero"><div class="container py-4"><h1>Create Administrator / Superuser Account</h1><p>Create an authorised management login. Password entry is required here.</p></div></section>
+<section class="page-hero"><div class="container py-4"><h1>Create / Assign Staff Account</h1><p>Every staff login must belong to one registered member. Existing member logins are reused.</p></div></section>
 <div class="container py-5"><div class="row justify-content-center"><div class="col-lg-7"><div class="form-shell">
-<div class="alert alert-warning">This form is for staff administration accounts only. Member accounts are created separately from the Create Member Login page. Only an existing Superuser can create another Superuser.</div>
+<div class="alert alert-info">Select the registered member first. If that member already has a login (for example, as a normal member or another officer), this form assigns staff access to that same account instead of creating a duplicate.</div>
 <form method="post" autocomplete="off">{% csrf_token %}
-<div class="mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" required autocomplete="off"></div>
+<div class="mb-3"><label class="form-label" for="member_id">Name to Associate the Account With</label><select class="form-select" id="member_id" name="member_id" required><option value="">Select registered member</option>{% for member in members %}<option value="{{member.pk}}" data-linked="{% if member.user_id %}1{% else %}0{% endif %}">{{member.full_name}}{% if member.membership_no %} — {{member.membership_no}}{% endif %}{% if member.user_id %} (existing login: {{member.user.username}}){% endif %}</option>{% endfor %}</select></div>
+<div class="mb-3"><label class="form-label" for="username">Username (required only for a member without an account)</label><input class="form-control" id="username" name="username" autocomplete="off"></div>
 <div class="mb-3"><label class="form-label" for="email">Email</label><input class="form-control" id="email" type="email" name="email"></div>
 <div class="mb-3"><label class="form-label" for="account_type">Account Type</label><select class="form-select" id="account_type" name="account_type"><option value="ADMIN">Admin</option>{% if user.is_superuser %}<option value="SUPERUSER">Superuser</option>{% endif %}</select></div>
-<div class="mb-3"><label class="form-label" for="password1">Create Password</label><input class="form-control" id="password1" type="password" name="password1" required autocomplete="new-password"></div>
-<div class="mb-3"><label class="form-label" for="password2">Confirm Password</label><input class="form-control" id="password2" type="password" name="password2" required autocomplete="new-password"></div>
-<button class="btn btn-gold" type="submit">Create Account</button> <a class="btn btn-outline-purple" href="{% url 'content_manager' %}">Cancel</a>
-</form></div></div></div></div>{% endblock %}
+<div id="newCredentials"><div class="mb-3"><label class="form-label" for="password1">Create Password</label><input class="form-control" id="password1" type="password" name="password1" autocomplete="new-password"></div><div class="mb-3"><label class="form-label" for="password2">Confirm Password</label><input class="form-control" id="password2" type="password" name="password2" autocomplete="new-password"></div></div>
+<button class="btn btn-gold" type="submit">Create / Assign Account</button> <a class="btn btn-outline-purple" href="{% url 'content_manager' %}">Cancel</a>
+</form></div></div></div></div>
+<script>document.addEventListener('DOMContentLoaded',function(){const s=document.getElementById('member_id'),c=document.getElementById('newCredentials'),u=document.getElementById('username'),p=document.getElementById('password1'),p2=document.getElementById('password2');function sync(){const linked=s.options[s.selectedIndex]?.dataset.linked==='1';c.style.display=linked?'none':'';u.required=!linked;p.required=!linked;p2.required=!linked;}s.addEventListener('change',sync);sync();});</script>
+{% endblock %}
