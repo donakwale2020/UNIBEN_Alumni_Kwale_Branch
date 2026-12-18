@@ -239,7 +239,7 @@ def home(request):
     birthday_rows.sort(key=lambda row: row["sort"])
     context = {
         "announcements": Announcement.objects.filter(published=True, publish_from__lte=timezone.now())[:4],
-        "executives": Executive.objects.filter(active=True)[:6],
+        "executives": Executive.objects.filter(active=True).order_by("display_order", "name"),
         "next_meeting": Meeting.objects.filter(completed=False, starts_at__gte=timezone.now()).first(),
         "member_count": Member.objects.filter(status="ACTIVE").count(),
         "photos": MediaItem.objects.filter(published=True, media_type="PHOTO")[:6],

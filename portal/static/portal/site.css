@@ -244,3 +244,19 @@ table{vertical-align:middle}
 /* V30 member payment dashboard actions */
 .member-payment-actions{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
 .member-payment-actions .btn{min-width:150px}
+
+/* Homepage Executive Council: chairman remains fixed; remaining officers scroll left. */
+.exco-chairman-wrap{display:flex;justify-content:center;margin:0 auto 1.5rem}
+.exco-chairman{width:min(100%,280px);text-align:center}
+.exco-chairman img,.exco-member img{width:100%;height:190px;object-fit:cover;display:block;border-radius:12px 12px 0 0}
+.exco-marquee{width:100%;overflow:hidden;position:relative;padding:4px 0 12px}
+.exco-track{display:flex;width:max-content;animation:exco-scroll-left 32s linear infinite;will-change:transform}
+.exco-group{display:flex;flex:0 0 auto;gap:1rem;padding-right:1rem}
+.exco-member{flex:0 0 220px;width:220px;text-align:center;overflow:hidden}
+.exco-member b,.exco-member small{display:block;padding-left:10px;padding-right:10px}
+.exco-member b{padding-top:12px}
+.exco-member small{padding-bottom:14px}
+.exco-marquee:hover .exco-track{animation-play-state:paused}
+@keyframes exco-scroll-left{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.exco-track{animation:none}.exco-marquee{overflow-x:auto}.exco-group[aria-hidden="true"]{display:none}}
+@media(max-width:575.98px){.exco-member{flex-basis:185px;width:185px}.exco-chairman{width:min(100%,240px)}.exco-chairman img,.exco-member img{height:165px}}
