@@ -33,9 +33,11 @@ class SiteSettings(models.Model):
     def __str__(self): return self.branch_name
 
 class Executive(models.Model):
+    member = models.ForeignKey("Member", on_delete=models.SET_NULL, null=True, blank=True, related_name="executive_profiles", db_constraint=False)
     name = models.CharField(max_length=140)
     position = models.CharField(max_length=120)
     biography = models.TextField(blank=True)
+    show_biography = models.BooleanField(default=False, help_text="Publish this biography on the public leadership pages.")
     photograph = models.ImageField(upload_to="executives/", blank=True, null=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=40, blank=True)
@@ -119,6 +121,14 @@ class Member(models.Model):
     consent_to_contact = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
     def save(self, *args, **kwargs):
+        # Prevent pasted/imported line-break escape artefacts from leaking into names.
+        import re
+        for attr in ("surname", "other_name", "first_name"):
+            value = getattr(self, attr, "") or ""
+            value = value.replace("\\n", " ").replace("\\r", " ")
+            value = re.sub(r"[\r\n\t]+", " ", value)
+            value = re.sub(r"\s+", " ", value).strip()
+            setattr(self, attr, value)
         if not self.membership_no:
             self.membership_no = f"UBAAKW{type(self).objects.count() + 1:03d}"
 

@@ -124,22 +124,45 @@ EXCO_POSITIONS = [
     ("Other", "Other"),
 ]
 class ExecutiveForm(forms.ModelForm):
+    member = forms.ModelChoiceField(
+        queryset=Member.objects.none(),
+        required=True,
+        label="Select Registered Member",
+        widget=forms.Select(attrs={"class": "form-select", "id": "id_member"}),
+    )
+    photo_source = forms.ChoiceField(
+        choices=[("PROFILE", "Use photograph in member profile"), ("FILE", "Choose photograph from device"), ("CAMERA", "Capture photograph with camera")],
+        required=False,
+        initial="PROFILE",
+        label="Photograph source",
+        widget=forms.Select(attrs={"class": "form-select", "id": "id_photo_source"}),
+    )
     position = forms.ChoiceField(choices=EXCO_POSITIONS, widget=forms.Select(attrs={"class":"form-select"}))
     class Meta:
         model = Executive
-        fields = ["name", "position", "biography", "photograph", "email", "phone",
+        fields = ["member", "name", "position", "biography", "show_biography", "photograph", "email", "phone",
                   "term_start_year", "term_end_year", "display_order", "active"]
         widgets = {
-            "name": forms.TextInput(attrs={"class":"form-control"}),
-            "biography": forms.Textarea(attrs={"class":"form-control", "rows":3}),
-            "photograph": forms.ClearableFileInput(attrs={"accept":"image/*", "capture":"user", "class":"form-control", "data-camera-input":"1"}),
-            "email": forms.EmailInput(attrs={"class":"form-control"}),
-            "phone": forms.TextInput(attrs={"class":"form-control"}),
+            "name": forms.TextInput(attrs={"class":"form-control", "readonly": "readonly", "id":"id_name"}),
+            "biography": forms.Textarea(attrs={"class":"form-control", "rows":5, "placeholder":"Paste or type the biography here."}),
+            "show_biography": forms.CheckboxInput(attrs={"class":"form-check-input"}),
+            "photograph": forms.ClearableFileInput(attrs={"accept":"image/*", "class":"form-control", "id":"id_exco_photograph"}),
+            "email": forms.EmailInput(attrs={"class":"form-control", "readonly":"readonly", "id":"id_email"}),
+            "phone": forms.TextInput(attrs={"class":"form-control", "readonly":"readonly", "id":"id_phone"}),
             "term_start_year": forms.NumberInput(attrs={"class":"form-control", "min":1950, "max":2100}),
             "term_end_year": forms.NumberInput(attrs={"class":"form-control", "min":1950, "max":2100}),
             "display_order": forms.NumberInput(attrs={"class":"form-control"}),
             "active": forms.CheckboxInput(attrs={"class":"form-check-input"}),
         }
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["member"].queryset = Member.objects.filter(status="ACTIVE").order_by("full_name")
+        if self.instance and self.instance.pk and self.instance.member_id:
+            self.initial["member"] = self.instance.member_id
+        if self.instance and self.instance.pk:
+            self.initial["photo_source"] = "PROFILE" if self.instance.member_id else "FILE"
+        self.fields["biography"].required = False
+        self.fields["photograph"].required = False
 
 class PastLeadershipForm(forms.ModelForm):
     class Meta:

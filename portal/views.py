@@ -1,4 +1,5 @@
 import uuid, requests, csv, io, os
+from django.core.files.base import ContentFile
 from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
@@ -194,7 +195,29 @@ def _ensure_association_finance_schema():
             editor.add_field(Payment, activity_field)
     _ASSOC_FINANCE_SCHEMA_READY = True
 
+_EXECUTIVE_SCHEMA_READY = False
+def _ensure_executive_refinement_schema():
+    """Add V71 fields safely to databases created by earlier unmigrated builds."""
+    global _EXECUTIVE_SCHEMA_READY
+    if _EXECUTIVE_SCHEMA_READY:
+        return
+    from django.db import connection
+    table = Executive._meta.db_table
+    with connection.cursor() as cursor:
+        tables = set(connection.introspection.table_names(cursor))
+    if table in tables:
+        with connection.cursor() as cursor:
+            columns = {col.name for col in connection.introspection.get_table_description(cursor, table)}
+        for field_name in ("member", "show_biography"):
+            field = Executive._meta.get_field(field_name)
+            if field.column not in columns:
+                with connection.schema_editor() as editor:
+                    editor.add_field(Executive, field)
+    _EXECUTIVE_SCHEMA_READY = True
+
+
 def home(request):
+    _ensure_executive_refinement_schema()
     from datetime import date, timedelta
     today = timezone.localdate()
     birthday_rows = []
@@ -226,12 +249,14 @@ def home(request):
     return render(request, "portal/home.html", context)
 
 def about(request):
+    _ensure_executive_refinement_schema()
     return render(request, "portal/about.html", {
         "executives": Executive.objects.filter(active=True),
         "past_executives": PastExecutive.objects.all(),
     })
 
 def leadership(request):
+    _ensure_executive_refinement_schema()
     past = PastExecutive.objects.all()
     return render(request, "portal/leadership.html", {
         "executives": Executive.objects.filter(active=True),
@@ -333,21 +358,51 @@ def content_manager(request):
 
 @login_required
 def manage_executives(request, pk=None):
+    _ensure_executive_refinement_schema()
     if not _can_manage_executive_register(request.user):
-        raise PermissionDenied("Only Admin, Chairman or Secretary may register executives.")
+        raise PermissionDenied("Only Admin, Superuser, Chairman or Secretary may register executives.")
     instance = get_object_or_404(Executive, pk=pk) if pk else None
     if request.method == "POST":
         form = ExecutiveForm(request.POST, request.FILES, instance=instance)
         if form.is_valid():
-            obj = form.save()
+            member = form.cleaned_data["member"]
+            source = form.cleaned_data.get("photo_source") or "PROFILE"
+            obj = form.save(commit=False)
+            # Registered-member data is authoritative; do not accept manually altered details.
+            obj.member = member
+            obj.name = member.full_name
+            obj.email = member.email or ""
+            obj.phone = member.phone or ""
+            if obj.position.strip().casefold() == "chairman":
+                obj.show_biography = True
+            uploaded = request.FILES.get("photograph")
+            if source == "PROFILE":
+                if member.photograph:
+                    try:
+                        member.photograph.open("rb")
+                        obj.photograph.save(os.path.basename(member.photograph.name), ContentFile(member.photograph.read()), save=False)
+                        member.photograph.close()
+                    except Exception:
+                        messages.error(request, "The selected member's profile photograph could not be read. Choose a file or capture a photograph instead.")
+                        return render(request, "portal/manage_executives.html", {"form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name"), "members":Member.objects.filter(status="ACTIVE").order_by("full_name")})
+                elif not (instance and instance.photograph):
+                    messages.error(request, "This member has no profile photograph. Choose a file or capture a photograph.")
+                    return render(request, "portal/manage_executives.html", {"form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name"), "members":Member.objects.filter(status="ACTIVE").order_by("full_name")})
+            elif source in ("FILE", "CAMERA") and uploaded:
+                obj.photograph = uploaded
+            elif source in ("FILE", "CAMERA") and not uploaded and not (instance and instance.photograph):
+                form.add_error("photograph", "Select a photograph or capture one with the camera.")
+                return render(request, "portal/manage_executives.html", {"form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name"), "members":Member.objects.filter(status="ACTIVE").order_by("full_name")})
+            obj.save()
             AuditTrail.objects.create(actor=request.user, action="UPDATE" if instance else "CREATE",
                 model_name="Executive", object_id=str(obj.pk), description=f"EXCO profile saved: {obj.name} – {obj.position}")
-            messages.success(request, "Serving EXCO profile saved.")
+            messages.success(request, "Serving EXCO profile saved using the selected registered member's details.")
             return redirect("manage_executives")
     else:
         form = ExecutiveForm(instance=instance)
     return render(request, "portal/manage_executives.html", {
-        "form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name")
+        "form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name"),
+        "members":Member.objects.filter(status="ACTIVE").order_by("full_name")
     })
 
 @login_required
@@ -820,8 +875,25 @@ def manage_user_permissions(request):
     permissions = Permission.objects.select_related("content_type").order_by(
         "content_type__app_label", "content_type__model", "codename"
     )
-    members = Member.objects.select_related("user").order_by("full_name")
-    users = User.objects.prefetch_related("groups", "user_permissions").order_by("username")
+    members = list(Member.objects.select_related("user").order_by("full_name"))
+    users = list(User.objects.prefetch_related("groups", "user_permissions").order_by("username"))
+    # Repair legacy escaped/newline artefacts already stored in surnames and login names.
+    for person in members:
+        changed = []
+        for attr in ("first_name", "other_name", "surname"):
+            value = getattr(person, attr, "") or ""
+            cleaned = re.sub(r"\s+", " ", value.replace("\\n", " ").replace("\\r", " ").replace("\n", " ").replace("\r", " ")).strip()
+            if cleaned != value:
+                setattr(person, attr, cleaned)
+                changed.append(attr)
+        if changed:
+            person.save(update_fields=changed)
+    for account in users:
+        first = re.sub(r"\s+", " ", (account.first_name or "").replace("\\n", " ").replace("\\r", " ").replace("\n", " ").replace("\r", " ")).strip()
+        last = re.sub(r"\s+", " ", (account.last_name or "").replace("\\n", " ").replace("\\r", " ").replace("\n", " ").replace("\r", " ")).strip()
+        if first != account.first_name or last != account.last_name:
+            account.first_name, account.last_name = first, last
+            account.save(update_fields=["first_name", "last_name"])
     exclusive_roles = {"chairman", "secretary", "treasurer", "financialsecretary"}
 
     def role_key(value):
@@ -1639,6 +1711,7 @@ def membership_qr(request):
 
 @login_required
 def membership_card(request):
+    _ensure_executive_refinement_schema()
     member = get_object_or_404(Member, user=request.user, status="ACTIVE")
     # Priority 1: the executive role explicitly assigned to this user account.
     # General access groups (Admin, Member, Staff, etc.) are not executive positions.
