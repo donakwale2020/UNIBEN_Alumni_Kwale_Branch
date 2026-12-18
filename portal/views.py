@@ -1640,16 +1640,38 @@ def membership_qr(request):
 @login_required
 def membership_card(request):
     member = get_object_or_404(Member, user=request.user, status="ACTIVE")
-    # Executive positions are assigned to user accounts through Django groups.
-    # Ignore general access groups; display the assigned executive group label.
+    # Priority 1: the executive role explicitly assigned to this user account.
+    # General access groups (Admin, Member, Staff, etc.) are not executive positions.
     general_groups = {"admin", "superuser", "super user", "member", "members", "staff", "user"}
     assigned_groups = list(request.user.groups.order_by("name").values_list("name", flat=True))
-    executive_position = next(
+    assigned_position = next(
         (name.strip() for name in assigned_groups
          if " ".join(name.lower().replace("_", " ").replace("-", " ").split()) not in general_groups),
-        "Member",
+        "",
     )
-    # Prefer familiar title casing while preserving the words in custom position names.
+
+    if assigned_position:
+        executive_position = assigned_position
+    else:
+        # Priority 2: use the position entered when this member was added to
+        # the serving EXCO register. Executive records store the member's name
+        # rather than a foreign key, so compare normalised name components and
+        # ignore their order (e.g. "Mike Chime Adoh" / "Adoh Chime Mike").
+        import re
+        def _name_key(value):
+            return tuple(sorted(re.findall(r"[a-z0-9]+", (value or "").casefold())))
+
+        member_name_key = _name_key(member.full_name)
+        executive_position = ""
+        if member_name_key:
+            for executive in Executive.objects.filter(active=True).order_by("display_order", "name"):
+                if _name_key(executive.name) == member_name_key and executive.position.strip():
+                    executive_position = executive.position.strip()
+                    break
+        if not executive_position:
+            executive_position = "Member"
+
+    # Present custom position labels consistently on the membership card.
     executive_position = executive_position.replace("_", " ").replace("-", " ").strip().title()
     return render(request, "portal/membership_card.html", {
         "member": member,
