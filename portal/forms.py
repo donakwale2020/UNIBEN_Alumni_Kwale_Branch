@@ -253,6 +253,7 @@ class BankPaymentSubmissionForm(forms.Form):
             self.fields["payer_name"].initial = member.full_name
             self.fields["assessment"].queryset = member.assessments.exclude(assessment_type="THRIFT").order_by("-created_at")
             self.fields["assessment"].label = "Assessment (optional)"
+            self.fields["assessment"].label_from_instance = lambda obj: f"{obj.get_assessment_type_display()} — {obj.description} — ₦{obj.amount:,.2f}"
     def clean(self):
         data = super().clean()
         if not data.get("evidence") and not (data.get("transaction_message") or "").strip():

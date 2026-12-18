@@ -19,9 +19,10 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   const copyButton = document.getElementById('copy-thrift-account');
   if (copyButton) copyButton.addEventListener('click', async function () {
-    try { await navigator.clipboard.writeText(copyButton.dataset.copy); }
-    catch (e) { const t=document.createElement('textarea'); t.value=copyButton.dataset.copy; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-    copyButton.textContent='Copied'; setTimeout(()=>copyButton.textContent='Copy Account Number',1600);
+    let copied=false;
+    if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(copyButton.dataset.copy); copied=true; } catch(e) {} }
+    if (!copied) { const t=document.createElement('textarea'); t.value=copyButton.dataset.copy; t.readOnly=true; t.style.position='fixed'; t.style.left='-9999px'; t.style.top='0'; document.body.appendChild(t); t.focus(); t.select(); t.setSelectionRange(0,t.value.length); try { copied=document.execCommand('copy'); } catch(e) {} t.remove(); }
+    if (!copied) window.prompt('Copy this account number:', copyButton.dataset.copy || ''); copyButton.textContent=copied?'Copied':'Copy manually'; setTimeout(()=>copyButton.textContent='Copy Account Number',2000);
   });
 });
 </script>{% endblock %}

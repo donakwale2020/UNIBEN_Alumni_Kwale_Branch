@@ -25,9 +25,9 @@
 <div class="col-md-6"><label class="form-label" for="{{ form.payer_name.id_for_label }}">Name of person who made payment <span class="required">*</span></label>{{ form.payer_name }}{{ form.payer_name.errors }}</div>
         <div class="col-md-6"><label class="form-label" for="{{ form.payment_date.id_for_label }}">Date payment was made <span class="required">*</span></label>{{ form.payment_date }}{{ form.payment_date.errors }}</div>
         <div class="col-md-6"><label class="form-label" for="{{ form.amount.id_for_label }}">Amount paid (₦) <span class="required">*</span></label>{{ form.amount }}{{ form.amount.errors }}</div>
-        <div class="col-md-6"><label class="form-label">Contribution activity (if applicable)</label><select class="form-select" name="contribution_activity"><option value="">General payment / existing assessment</option>{% for activity in activities %}<option value="{{activity.id}}" {% if request.GET.activity == activity.id|stringformat:"s" %}selected{% endif %}>{{activity.title}} — minimum ₦{{activity.minimum_amount|floatformat:2}}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label">Contribution activity (if applicable)</label><select class="form-select" name="contribution_activity"><option value="">General payment / existing assessment</option>{% for activity in activities %}<option value="{{activity.id}}" data-kind="{{activity.contribution_type}}" data-rate="{{activity.minimum_amount}}" {% if request.GET.activity == activity.id|stringformat:"s" %}selected{% endif %}>{{activity.title}} — {{activity.get_contribution_type_display}}{% if activity.minimum_amount %} — ₦{{activity.minimum_amount|floatformat:2}}{% endif %}</option>{% endfor %}</select></div>
         <div class="col-md-6"><label class="form-label" for="{{ form.assessment.id_for_label }}">Related assessment / payment purpose</label>{{ form.assessment }}{{ form.assessment.errors }}<div class="form-text">Select the assessment this payment is intended to settle, if applicable. Dues are assessed monthly.</div></div>
-        <div class="col-md-6"><label class="form-label" for="months-covered">Number of monthly dues periods</label><select class="form-select" id="months-covered" name="months_covered"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="24">24 months</option><option value="36">36 months</option><option value="60">60 months</option></select><div class="form-text">Used when the selected assessment is Annual Dues. The total is calculated using the monthly dues rate.</div></div>
+        <div class="col-md-6"><label class="form-label" for="months-covered">Number of monthly dues periods</label><input class="form-control" type="number" id="months-covered" name="months_covered" value="1" min="1" max="60" step="1" inputmode="numeric"><div class="form-text">Enter the number of months you are paying for (for example, 1, 3, 6 or 12). For monthly dues, the amount is calculated automatically from the applicable monthly rate.</div></div>
         <div class="col-12"><label class="form-label" for="{{ form.reference.id_for_label }}">Teller / transfer reference</label>{{ form.reference }}{{ form.reference.errors }}</div>
       </div>
       <div class="form-section-title mt-4">2. Attach payment evidence</div>
@@ -45,5 +45,48 @@
 {% endblock %}
 
 {% block extra_js %}<script>
-document.addEventListener('DOMContentLoaded',function(){const b=document.getElementById('copy-selected-account');if(b)b.addEventListener('click',async function(){const value=b.dataset.copy;try{await navigator.clipboard.writeText(value);}catch(e){const t=document.createElement('textarea');t.value=value;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();}b.textContent='Copied';setTimeout(()=>b.textContent='Copy Account Number',1600);});});
+document.addEventListener('DOMContentLoaded', function () {
+  const amount = document.getElementById('id_amount');
+  const months = document.getElementById('months-covered');
+  const assessment = document.getElementById('id_assessment');
+  const activity = document.querySelector('select[name="contribution_activity"]');
+  function monthlyRate() {
+    const a = assessment && assessment.options[assessment.selectedIndex];
+    const c = activity && activity.options[activity.selectedIndex];
+    if (a && a.value) {
+      // Dues assessments are member-specific; their amount is the monthly rate.
+      const label = (a.textContent || '').toLowerCase();
+      if (label.includes('dues')) { const match = label.match(/₦\s*([\d,]+(?:\.\d+)?)/); if (match) return Number(match[1].replace(/,/g,'')); }
+    }
+    if (c && c.value && c.dataset.kind === 'DUES') return Number(c.dataset.rate || 0);
+    return 0;
+  }
+  function updateAmount() {
+    if (!amount || !months) return;
+    const rate = monthlyRate();
+    if (rate > 0) { amount.value = (rate * Math.max(1, Number(months.value) || 1)).toFixed(2); amount.readOnly = true; }
+    else { amount.readOnly = false; }
+  }
+  [months, assessment, activity].forEach(el => el && el.addEventListener('change', updateAmount));
+  updateAmount();
+
+  async function copyText(value) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(value); return true; } catch (e) {}
+    }
+    const field = document.createElement('textarea');
+    field.value = value; field.setAttribute('readonly', '');
+    field.style.position = 'fixed'; field.style.top = '0'; field.style.left = '-9999px';
+    document.body.appendChild(field); field.focus(); field.select(); field.setSelectionRange(0, field.value.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(field); return ok;
+  }
+  const b = document.getElementById('copy-selected-account');
+  if (b) b.addEventListener('click', async function () {
+    const ok = await copyText(b.dataset.copy || '');
+    b.textContent = ok ? 'Copied' : 'Select number to copy';
+    if (!ok) { window.prompt('Copy this account number:', b.dataset.copy || ''); }
+    setTimeout(() => b.textContent = 'Copy Account Number', 2200);
+  });
+});
 </script>{% endblock %}

@@ -44,6 +44,12 @@ document.addEventListener('DOMContentLoaded', function(){
   boxes.forEach(function(box){box.addEventListener('change',function(){if(box.checked) boxes.forEach(function(other){if(other!==box) other.checked=false;});});});
   form.addEventListener('submit',function(e){if(!form.querySelector('input[name="account"]:checked')){e.preventDefault();alert('Please select a bank account first.');}});
  });
- document.querySelectorAll('.copy-account').forEach(function(btn){btn.addEventListener('click',async function(e){e.preventDefault();e.stopPropagation();try{await navigator.clipboard.writeText(btn.dataset.copy);btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1500);}catch(err){const t=document.createElement('textarea');t.value=btn.dataset.copy;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1500);}});});
+ async function copyAccount(value) {
+  if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(value); return true; } catch (e) {} }
+  const t=document.createElement('textarea'); t.value=value; t.readOnly=true; t.style.position='fixed'; t.style.left='-9999px'; t.style.top='0';
+  document.body.appendChild(t); t.focus(); t.select(); t.setSelectionRange(0,t.value.length);
+  let ok=false; try { ok=document.execCommand('copy'); } catch(e) {} document.body.removeChild(t); return ok;
+ }
+ document.querySelectorAll('.copy-account').forEach(function(btn){btn.addEventListener('click',async function(e){e.preventDefault();e.stopPropagation();const ok=await copyAccount(btn.dataset.copy||'');if(!ok) window.prompt('Copy this account number:',btn.dataset.copy||'');btn.textContent=ok?'Copied':'Copy manually';setTimeout(()=>btn.textContent='Copy',1800);});});
 });
 </script>{% endblock %}

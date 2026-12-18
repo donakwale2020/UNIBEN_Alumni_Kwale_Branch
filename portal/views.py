@@ -1798,12 +1798,12 @@ def submit_bank_payment(request):
         payment_type = "DUES"
     if request.method == "POST":
         form = BankPaymentSubmissionForm(request.POST, request.FILES, member=member)
-        form.fields["assessment"].queryset = member.assessments.filter(assessment_type=payment_type).order_by("-created_at")
+        form.fields["assessment"].queryset = member.assessments.exclude(assessment_type="THRIFT").order_by("-created_at")
         if form.is_valid():
             data = form.cleaned_data
             assessment = data.get("assessment")
             activity_id = request.POST.get("contribution_activity")
-            activity = get_object_or_404(ContributionActivity, pk=activity_id, is_active=True, contribution_type=payment_type) if activity_id else None
+            activity = get_object_or_404(ContributionActivity, pk=activity_id, is_active=True) if activity_id else None
             if activity and data["amount"] < activity.minimum_amount:
                 messages.error(request, f"The minimum contribution for {activity.title} is ₦{activity.minimum_amount}.")
                 return redirect(f"/payments/bank/submit/?activity={activity.pk}")
@@ -1822,8 +1822,9 @@ def submit_bank_payment(request):
             if monthly_rate is not None:
                 try: months = int(request.POST.get("months_covered", "1"))
                 except ValueError: months = 1
-                if months < 1 or months > 60 or amount < monthly_rate * months:
-                    messages.error(request, f"Choose 1–60 months and enter at least ₦{monthly_rate * months}."); return redirect("submit_bank_payment")
+                if months < 1 or months > 60:
+                    messages.error(request, "Choose between 1 and 60 months."); return redirect("submit_bank_payment")
+                amount = (monthly_rate * months).quantize(Decimal("0.01"))
                 from calendar import monthrange
                 from datetime import date
                 coverage_start = _next_dues_period_start(member)
@@ -1844,8 +1845,8 @@ def submit_bank_payment(request):
             return redirect("my_finances")
     else:
         form = BankPaymentSubmissionForm(member=member)
-        form.fields["assessment"].queryset = member.assessments.filter(assessment_type=payment_type).order_by("-created_at")
-    activities = ContributionActivity.objects.filter(is_active=True, contribution_type=payment_type)
+        form.fields["assessment"].queryset = member.assessments.exclude(assessment_type="THRIFT").order_by("-created_at")
+    activities = ContributionActivity.objects.filter(is_active=True).order_by("-activity_date", "-created_at")
     return render(request, "portal/bank_payment_submission.html", {"form":form, "activities":activities, "payment_type":payment_type, "collection_accounts": _visible_collection_accounts("ASSOCIATION", payment_type)})
 
 @login_required
@@ -1878,8 +1879,9 @@ def record_cash_payment(request):
         if monthly_rate is not None:
             try: months=int(request.POST.get("months_covered","1"))
             except ValueError: months=1
-            if months<1 or months>60 or amount<monthly_rate*months:
-                messages.error(request,f"Choose 1–60 months and enter at least ₦{monthly_rate*months}."); return redirect("record_cash_payment")
+            if months<1 or months>60:
+                messages.error(request,"Choose between 1 and 60 months."); return redirect("record_cash_payment")
+            amount=(monthly_rate*months).quantize(Decimal("0.01"))
             from calendar import monthrange
             from datetime import date
             coverage_start=_next_dues_period_start(member)
