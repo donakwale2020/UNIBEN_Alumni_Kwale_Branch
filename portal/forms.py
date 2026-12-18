@@ -107,14 +107,22 @@ class MeetingMinutesForm(forms.ModelForm):
 
 
 EXCO_POSITIONS = [
-    ("Chairman", "Chairman"), ("Vice Chairman", "Vice Chairman"),
-    ("Secretary", "Secretary"), ("Assistant Secretary", "Assistant Secretary"),
-    ("Treasurer", "Treasurer"), ("Financial Secretary", "Financial Secretary"),
-    ("Public Relations Officer", "Public Relations Officer"),
-    ("Welfare Officer", "Welfare Officer"), ("Social Secretary", "Social Secretary"),
-    ("Provost", "Provost"), ("Other", "Other"),
+    ("Chairman", "Chairman"),
+    ("Vice Chairmen", "Vice Chairmen"),
+    ("Vice Chairman", "Vice Chairman (legacy entry)"),
+    ("Secretary", "Secretary"),
+    ("Assistant Secretary", "Assistant Secretary"),
+    ("Financial Secretary", "Financial Secretary"),
+    ("PRO", "PRO (Public Relations Officer)"),
+    ("Ex-Officio", "Ex-Officio"),
+    ("Treasurer", "Treasurer"),
+    # Retain the former long-form value so existing entries remain compatible.
+    ("Public Relations Officer", "Public Relations Officer (legacy entry)"),
+    ("Welfare Officer", "Welfare Officer"),
+    ("Social Secretary", "Social Secretary"),
+    ("Provost", "Provost"),
+    ("Other", "Other"),
 ]
-
 class ExecutiveForm(forms.ModelForm):
     position = forms.ChoiceField(choices=EXCO_POSITIONS, widget=forms.Select(attrs={"class":"form-select"}))
     class Meta:

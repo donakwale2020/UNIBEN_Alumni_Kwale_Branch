@@ -1166,6 +1166,11 @@ def dashboard(request):
         "personal_dues_opening": personal_dues_opening,
         "personal_dues_outstanding": personal_dues_outstanding,
         "personal_thrift_total": personal_thrift_total,
+        # Show each member only their own association payment submissions,
+        # including bank transfers awaiting verification.
+        "member_recent_payments": Payment.objects.filter(member=member).exclude(
+            assessment__assessment_type="THRIFT"
+        ).select_related("assessment", "contribution_activity").order_by("-created_at")[:8] if member else Payment.objects.none(),
         "registered_total": Member.objects.count(),
         "active_total": Member.objects.filter(status="ACTIVE").count(),
         "pending_members_total": Member.objects.filter(status="PENDING").count(),
