@@ -1846,8 +1846,11 @@ def submit_bank_payment(request):
     else:
         form = BankPaymentSubmissionForm(member=member)
         form.fields["assessment"].queryset = member.assessments.exclude(assessment_type="THRIFT").order_by("-created_at")
-    activities = ContributionActivity.objects.filter(is_active=True).order_by("-activity_date", "-created_at")
-    return render(request, "portal/bank_payment_submission.html", {"form":form, "activities":activities, "payment_type":payment_type, "collection_accounts": _visible_collection_accounts("ASSOCIATION", payment_type)})
+    # Show the full activity register so members can see what has been created.
+    # Inactive activities remain visible but are disabled in the form.
+    activities = ContributionActivity.objects.all().order_by("-activity_date", "-created_at")
+    assessments = form.fields["assessment"].queryset
+    return render(request, "portal/bank_payment_submission.html", {"form":form, "assessments":assessments, "activities":activities, "payment_type":payment_type, "collection_accounts": _visible_collection_accounts("ASSOCIATION", payment_type)})
 
 @login_required
 def record_cash_payment(request):

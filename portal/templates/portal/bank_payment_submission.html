@@ -20,13 +20,13 @@
       <div class="form-section-title">1. Enter payment details</div>
       <div class="row g-4">
         <div class="col-12"><label class="form-label">Selected Bank Account <span class="required">*</span></label>
-{% with selected_id=request.GET.account %}{% for a in collection_accounts %}{% if selected_id == a.pk|stringformat:"s" %}<input type="hidden" name="collection_account" value="{{a.pk}}"><div class="border rounded p-3 bg-light"><div><strong>Bank Name:</strong> {{a.bank_name}}</div><div><strong>Account Name:</strong> {{a.account_name}}</div><div class="d-flex align-items-center gap-2 flex-wrap"><strong>Account Number:</strong> <span id="selected-account-number" class="fw-bold">{{a.account_number}}</span><button type="button" class="btn btn-sm btn-outline-secondary" id="copy-selected-account" data-copy="{{a.account_number}}">Copy Account Number</button></div><a class="small" href="{% url 'member_payment_options' %}?type={{payment_type}}">Choose another bank</a></div>{% endif %}{% endfor %}{% endwith %}
+{% with selected_id=request.GET.account %}{% for a in collection_accounts %}{% if selected_id == a.pk|stringformat:"s" %}<input type="hidden" name="collection_account" value="{{a.pk}}"><div class="border rounded p-3 bg-light"><div><strong>Bank Name:</strong> {{a.bank_name}}</div><div><strong>Account Name:</strong> {{a.account_name}}</div><div class="d-flex align-items-center gap-2 flex-wrap"><strong>Account Number:</strong> <span id="selected-account-number" class="fw-bold">{{a.account_number}}</span><button type="button" class="btn btn-sm btn-outline-secondary" data-copy-account data-copy="{{a.account_number}}">Copy Account Number</button><input class="form-control form-control-sm account-copy-fallback mt-2" style="max-width:260px" aria-label="Selectable account number" readonly hidden><small class="copy-help text-muted" hidden>Clipboard access was blocked. Long-press the number above or in this box and choose Copy.</small></div><a class="small" href="{% url 'member_payment_options' %}?type={{payment_type}}">Choose another bank</a></div>{% endif %}{% endfor %}{% endwith %}
 {% if not request.GET.account %}<select class="form-select" name="collection_account" required><option value="">Select bank account</option>{% for a in collection_accounts %}<option value="{{a.pk}}">{{a.bank_name}} — {{a.account_name}} — {{a.account_number}}</option>{% endfor %}</select>{% endif %}{% if not collection_accounts %}<div class="form-text text-danger">No complete active bank account is currently configured for this payment category. Please contact the Treasurer.</div>{% endif %}</div>
 <div class="col-md-6"><label class="form-label" for="{{ form.payer_name.id_for_label }}">Name of person who made payment <span class="required">*</span></label>{{ form.payer_name }}{{ form.payer_name.errors }}</div>
         <div class="col-md-6"><label class="form-label" for="{{ form.payment_date.id_for_label }}">Date payment was made <span class="required">*</span></label>{{ form.payment_date }}{{ form.payment_date.errors }}</div>
         <div class="col-md-6"><label class="form-label" for="{{ form.amount.id_for_label }}">Amount paid (₦) <span class="required">*</span></label>{{ form.amount }}{{ form.amount.errors }}</div>
-        <div class="col-md-6"><label class="form-label">Contribution activity (if applicable)</label><select class="form-select" name="contribution_activity"><option value="">General payment / existing assessment</option>{% for activity in activities %}<option value="{{activity.id}}" data-kind="{{activity.contribution_type}}" data-rate="{{activity.minimum_amount}}" {% if request.GET.activity == activity.id|stringformat:"s" %}selected{% endif %}>{{activity.title}} — {{activity.get_contribution_type_display}}{% if activity.minimum_amount %} — ₦{{activity.minimum_amount|floatformat:2}}{% endif %}</option>{% endfor %}</select></div>
-        <div class="col-md-6"><label class="form-label" for="{{ form.assessment.id_for_label }}">Related assessment / payment purpose</label>{{ form.assessment }}{{ form.assessment.errors }}<div class="form-text">Select the assessment this payment is intended to settle, if applicable. Dues are assessed monthly.</div></div>
+        <div class="col-md-6"><label class="form-label" for="payment-contribution-activity">Contribution activity (if applicable)</label><select class="form-select" id="payment-contribution-activity" name="contribution_activity"><option value="">General payment / no specific activity</option>{% for activity in activities %}<option value="{{activity.id}}" data-kind="{{activity.contribution_type}}" data-rate="{{activity.minimum_amount}}" {% if not activity.is_active %}disabled{% endif %} {% if request.GET.activity == activity.id|stringformat:"s" %}selected{% endif %}>{{activity.title}} — {{activity.get_contribution_type_display}}{% if activity.minimum_amount %} — ₦{{activity.minimum_amount|floatformat:2}}{% endif %}{% if not activity.is_active %} (Inactive){% endif %}</option>{% empty %}<option value="" disabled>No contribution activities have been created by the Association.</option>{% endfor %}</select><div class="form-text">All created activities are listed. Inactive activities cannot be selected for payment.</div></div>
+        <div class="col-md-6"><label class="form-label" for="{{ form.assessment.id_for_label }}">Related assessment / payment purpose</label><select class="form-select" id="id_assessment" name="assessment"><option value="">No individual assessment assigned</option>{% for a in assessments %}<option value="{{a.pk}}" data-kind="{{a.assessment_type}}" data-rate="{{a.amount}}">{{a.get_assessment_type_display}} — {{a.description}} — ₦{{a.amount|floatformat:2}}{% if a.session %} ({{a.session}}){% endif %}</option>{% empty %}<option value="" disabled>No individual assessments have been assigned to your membership yet.</option>{% endfor %}</select>{{ form.assessment.errors }}<div class="form-text">Only assessments assigned to your membership appear here. If none are listed, contact the Financial Secretary.</div></div>
         <div class="col-md-6"><label class="form-label" for="months-covered">Number of monthly dues periods</label><input class="form-control" type="number" id="months-covered" name="months_covered" value="1" min="1" max="60" step="1" inputmode="numeric"><div class="form-text">Enter the number of months you are paying for (for example, 1, 3, 6 or 12). For monthly dues, the amount is calculated automatically from the applicable monthly rate.</div></div>
         <div class="col-12"><label class="form-label" for="{{ form.reference.id_for_label }}">Teller / transfer reference</label>{{ form.reference }}{{ form.reference.errors }}</div>
       </div>
@@ -49,44 +49,57 @@ document.addEventListener('DOMContentLoaded', function () {
   const amount = document.getElementById('id_amount');
   const months = document.getElementById('months-covered');
   const assessment = document.getElementById('id_assessment');
-  const activity = document.querySelector('select[name="contribution_activity"]');
-  function monthlyRate() {
-    const a = assessment && assessment.options[assessment.selectedIndex];
-    const c = activity && activity.options[activity.selectedIndex];
-    if (a && a.value) {
-      // Dues assessments are member-specific; their amount is the monthly rate.
-      const label = (a.textContent || '').toLowerCase();
-      if (label.includes('dues')) { const match = label.match(/₦\s*([\d,]+(?:\.\d+)?)/); if (match) return Number(match[1].replace(/,/g,'')); }
-    }
-    if (c && c.value && c.dataset.kind === 'DUES') return Number(c.dataset.rate || 0);
-    return 0;
+  const activity = document.getElementById('payment-contribution-activity');
+  function selectedRate(option, expectedKind) {
+    if (!option || !option.value || option.dataset.kind !== expectedKind) return 0;
+    return Number(option.dataset.rate || 0);
   }
   function updateAmount() {
     if (!amount || !months) return;
-    const rate = monthlyRate();
-    if (rate > 0) { amount.value = (rate * Math.max(1, Number(months.value) || 1)).toFixed(2); amount.readOnly = true; }
+    const a = assessment && assessment.options[assessment.selectedIndex];
+    const c = activity && activity.options[activity.selectedIndex];
+    // An individually assigned dues assessment takes precedence; otherwise use
+    // the selected association-wide Dues activity's configured monthly rate.
+    const rate = selectedRate(a, 'DUES') || selectedRate(c, 'DUES');
+    const count = Math.min(60, Math.max(1, parseInt(months.value || '1', 10) || 1));
+    if (rate > 0) { amount.value = (rate * count).toFixed(2); amount.readOnly = true; }
     else { amount.readOnly = false; }
   }
-  [months, assessment, activity].forEach(el => el && el.addEventListener('change', updateAmount));
+  [months, assessment, activity].forEach(el => el && el.addEventListener('input', updateAmount));
+  [assessment, activity].forEach(el => el && el.addEventListener('change', updateAmount));
   updateAmount();
 
-  async function copyText(value) {
-    if (navigator.clipboard && window.isSecureContext) {
-      try { await navigator.clipboard.writeText(value); return true; } catch (e) {}
+  // Clipboard API is attempted first. If Android/browser policy blocks it,
+  // leave a visible selectable number so the member can long-press and Copy.
+  async function copyAccount(button) {
+    const value = (button.dataset.copy || '').trim();
+    if (!value) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      }
+    } catch (err) { /* use fallback below */ }
+    if (!copied) {
+      const field = button.parentElement.querySelector('.account-copy-fallback');
+      if (field) {
+        field.hidden = false; field.value = value; field.focus(); field.select();
+        try { field.setSelectionRange(0, field.value.length); } catch (err) {}
+      }
+      button.textContent = 'Select number below';
+      const note = button.parentElement.querySelector('.copy-help');
+      if (note) note.hidden = false;
+      return;
     }
-    const field = document.createElement('textarea');
-    field.value = value; field.setAttribute('readonly', '');
-    field.style.position = 'fixed'; field.style.top = '0'; field.style.left = '-9999px';
-    document.body.appendChild(field); field.focus(); field.select(); field.setSelectionRange(0, field.value.length);
-    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(field); return ok;
+    button.textContent = 'Copied';
+    setTimeout(() => button.textContent = 'Copy Account Number', 2200);
   }
-  const b = document.getElementById('copy-selected-account');
-  if (b) b.addEventListener('click', async function () {
-    const ok = await copyText(b.dataset.copy || '');
-    b.textContent = ok ? 'Copied' : 'Select number to copy';
-    if (!ok) { window.prompt('Copy this account number:', b.dataset.copy || ''); }
-    setTimeout(() => b.textContent = 'Copy Account Number', 2200);
+  document.querySelectorAll('[data-copy-account]').forEach(button => {
+    button.addEventListener('click', function (event) {
+      event.preventDefault(); event.stopPropagation();
+      copyAccount(button);
+    });
   });
 });
 </script>{% endblock %}

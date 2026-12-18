@@ -15,7 +15,7 @@
 <p>Pay into one of the Association bank accounts below, then submit your teller, transfer receipt or pasted bank alert for verification.</p>
 <form method="get" action="{% url 'submit_bank_payment' %}" class="bank-choice-form" data-bank-choice>
 <input type="hidden" name="type" value="{{ payment_type }}">
-{% for a in collection_accounts %}<label class="border rounded p-3 mb-2 d-flex gap-3 align-items-start bank-choice w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}} <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-account" data-copy="{{a.account_number}}">Copy</button></div></span></label>{% empty %}<div class="alert alert-warning">No complete active bank account is configured for this category. Please contact the Treasurer.</div>{% endfor %}
+{% for a in collection_accounts %}<div class="border rounded p-3 mb-2 bank-choice"><label class="d-flex gap-3 align-items-start w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></span></label><div class="mt-2 d-flex flex-wrap align-items-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary copy-account" data-copy-account data-copy="{{a.account_number}}">Copy Account Number</button><input class="form-control form-control-sm account-copy-fallback" style="max-width:240px" aria-label="Selectable account number" readonly hidden><small class="copy-help text-muted" hidden>Clipboard access was blocked. Long-press the number and choose Copy.</small></div></div>{% empty %}<div class="alert alert-warning">No complete active bank account is configured for this category. Please contact the Treasurer.</div>{% endfor %}
 <button class="btn btn-gold" type="submit" {% if not collection_accounts %}disabled{% endif %}>Bank / Transfer</button></form></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>
 {% if paystack_configured %}<p>Continue to your financial portal to select an available dues or levy assessment and pay securely through Paystack.</p>
@@ -26,7 +26,7 @@
 <div class="row g-4">
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">1. Bank / Transfer</h2><p>Pay into one of the Thrift bank accounts below. Upload your teller or receipt, or paste the bank transaction alert for committee approval.</p>
 <form method="get" action="{% url 'thrift_payment_submit' %}" class="bank-choice-form" data-bank-choice><input type="hidden" name="method" value="BANK">
-{% for a in collection_accounts %}<label class="border rounded p-3 mb-2 d-flex gap-3 align-items-start bank-choice w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}} <button type="button" class="btn btn-sm btn-outline-secondary ms-2 copy-account" data-copy="{{a.account_number}}">Copy</button></div></span></label>{% empty %}<div class="alert alert-warning">No complete active Thrift contribution account is configured. Please contact the Thrift Team.</div>{% endfor %}<button class="btn btn-gold" type="submit" {% if not collection_accounts %}disabled{% endif %}>Bank / Transfer</button></form></div></div>
+{% for a in collection_accounts %}<div class="border rounded p-3 mb-2 bank-choice"><label class="d-flex gap-3 align-items-start w-100" style="cursor:pointer"><input class="form-check-input mt-1" type="checkbox" name="account" value="{{a.pk}}"><span><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></span></label><div class="mt-2 d-flex flex-wrap align-items-center gap-2"><button type="button" class="btn btn-sm btn-outline-secondary copy-account" data-copy-account data-copy="{{a.account_number}}">Copy Account Number</button><input class="form-control form-control-sm account-copy-fallback" style="max-width:240px" aria-label="Selectable account number" readonly hidden><small class="copy-help text-muted" hidden>Clipboard access was blocked. Long-press the number and choose Copy.</small></div></div>{% empty %}<div class="alert alert-warning">No complete active Thrift contribution account is configured. Please contact the Thrift Team.</div>{% endfor %}<button class="btn btn-gold" type="submit" {% if not collection_accounts %}disabled{% endif %}>Bank / Transfer</button></form></div></div>
 <div class="col-lg-6"><div class="content-card h-100"><h2 class="h4">2. Online Payment (Paystack)</h2>{% if paystack_configured %}<p>Pay your Thrift contribution securely through Paystack.</p><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}?method=ONLINE">Continue to Paystack</a>{% else %}<p>Paystack is not configured. Bank/transfer submissions remain available and can be approved normally.</p><span class="badge bg-secondary">Not configured</span>{% endif %}</div></div>
 </div>
 {% elif payment_type == "LOAN" %}
@@ -44,12 +44,19 @@ document.addEventListener('DOMContentLoaded', function(){
   boxes.forEach(function(box){box.addEventListener('change',function(){if(box.checked) boxes.forEach(function(other){if(other!==box) other.checked=false;});});});
   form.addEventListener('submit',function(e){if(!form.querySelector('input[name="account"]:checked')){e.preventDefault();alert('Please select a bank account first.');}});
  });
- async function copyAccount(value) {
-  if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(value); return true; } catch (e) {} }
-  const t=document.createElement('textarea'); t.value=value; t.readOnly=true; t.style.position='fixed'; t.style.left='-9999px'; t.style.top='0';
-  document.body.appendChild(t); t.focus(); t.select(); t.setSelectionRange(0,t.value.length);
-  let ok=false; try { ok=document.execCommand('copy'); } catch(e) {} document.body.removeChild(t); return ok;
+ async function copyAccount(button) {
+  const value=(button.dataset.copy||'').trim(); if(!value) return;
+  let copied=false;
+  try { if(navigator.clipboard && window.isSecureContext){await navigator.clipboard.writeText(value);copied=true;} } catch(e){}
+  if(!copied){
+   const field=button.parentElement.querySelector('.account-copy-fallback');
+   if(field){field.hidden=false;field.value=value;field.focus();field.select();try{field.setSelectionRange(0,field.value.length);}catch(e){}}
+   button.textContent='Select number below';
+   const help=button.parentElement.querySelector('.copy-help');if(help)help.hidden=false;
+   return;
+  }
+  button.textContent='Copied';setTimeout(()=>button.textContent='Copy Account Number',2200);
  }
- document.querySelectorAll('.copy-account').forEach(function(btn){btn.addEventListener('click',async function(e){e.preventDefault();e.stopPropagation();const ok=await copyAccount(btn.dataset.copy||'');if(!ok) window.prompt('Copy this account number:',btn.dataset.copy||'');btn.textContent=ok?'Copied':'Copy manually';setTimeout(()=>btn.textContent='Copy',1800);});});
+ document.querySelectorAll('[data-copy-account]').forEach(btn=>btn.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();copyAccount(btn);}));
 });
 </script>{% endblock %}
