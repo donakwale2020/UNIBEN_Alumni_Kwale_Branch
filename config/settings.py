@@ -161,6 +161,18 @@ MEDIA_URL = "/media/"
 _default_media_root = "/data/media" if _is_railway else str(BASE_DIR / "media")
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", _default_media_root)).expanduser()
 MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+# Store every uploaded file (including payment, thrift and loan receipt evidence)
+# in the configured persistent media directory. On Railway this is /data/media
+# when the service volume is mounted at /data; locally it remains BASE_DIR/media.
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {"location": str(MEDIA_ROOT), "base_url": MEDIA_URL},
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Use the actual login route defined in portal/urls.py. Without LOGIN_URL,
 # Django defaults to /accounts/login/, which is not this project's login path.

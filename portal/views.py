@@ -1635,7 +1635,22 @@ def membership_qr(request):
 @login_required
 def membership_card(request):
     member = get_object_or_404(Member, user=request.user, status="ACTIVE")
-    return render(request, "portal/membership_card.html", {"member": member, "qr_url": request.build_absolute_uri(f"/members/verify/{member.membership_no}/")})
+    # Executive positions are assigned to user accounts through Django groups.
+    # Ignore general access groups; display the assigned executive group label.
+    general_groups = {"admin", "superuser", "super user", "member", "members", "staff", "user"}
+    assigned_groups = list(request.user.groups.order_by("name").values_list("name", flat=True))
+    executive_position = next(
+        (name.strip() for name in assigned_groups
+         if " ".join(name.lower().replace("_", " ").replace("-", " ").split()) not in general_groups),
+        "Member",
+    )
+    # Prefer familiar title casing while preserving the words in custom position names.
+    executive_position = executive_position.replace("_", " ").replace("-", " ").strip().title()
+    return render(request, "portal/membership_card.html", {
+        "member": member,
+        "executive_position": executive_position,
+        "qr_url": request.build_absolute_uri(f"/members/verify/{member.membership_no}/"),
+    })
 
 def verify_membership(request, membership_no):
     member = get_object_or_404(Member, membership_no=membership_no, status="ACTIVE", directory_visible=True)
