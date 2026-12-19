@@ -5,7 +5,8 @@
 <div class="col-md-6"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required value="{{member.full_name|default:''}}"></div>
 <div class="col-md-6"><label class="form-label">Phone Number</label><input class="form-control" name="phone" required value="{{member.phone|default:''}}"></div>
 <div class="col-md-6"><label class="form-label">Bank</label><input class="form-control" name="bank_name" required></div>
+<div class="col-md-6"><label class="form-label">Account Name</label><input class="form-control" name="account_name" value="{{ account_name|default:'' }}" required></div>
 <div class="col-md-6"><label class="form-label">Account Number</label><input class="form-control" name="account_number" required maxlength="30"></div>
 <div class="col-md-6"><label class="form-label">Proposed Monthly Payment (₦)</label><input class="form-control" type="number" name="proposed_monthly_amount" min="1" step="0.01" required></div>
-</div><p class="text-muted mt-3">The proposed payment must be an exact multiple of the current fixed share amount. The Thrift Committee Chairman must approve every new registration or contribution change before it takes effect.</p>
+</div><p class="text-muted mt-3">The proposed payment must be an exact multiple of the current fixed share amount. An authorised Thrift Committee member or Admin must approve every new registration or contribution change before it takes effect.</p>
 <button class="btn btn-gold mt-2">Submit Thrift Registration</button></form></div></div>{% endblock %}

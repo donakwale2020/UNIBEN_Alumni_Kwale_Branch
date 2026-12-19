@@ -159,7 +159,7 @@ def _ensure_payment_schema():
 def _ensure_thrift_finance_schema():
     """Safely add receipt and approval fields to legacy thrift tables."""
     from django.db import connection
-    for model in (ThriftPayment, ThriftLoanRepayment):
+    for model in (ThriftMember, ThriftPayment, ThriftLoanRepayment):
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
         if model._meta.db_table not in tables:
@@ -171,6 +171,13 @@ def _ensure_thrift_finance_schema():
             with connection.schema_editor() as editor:
                 for field in missing:
                     editor.add_field(model, field)
+    # Older thrift registrations predate the account-name field. Preserve their
+    # existing bank details and initialise blank account names from registered names.
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE portal_thriftmember SET account_name = full_name WHERE account_name IS NULL OR TRIM(account_name) = ''")
+    except Exception:
+        pass
 
 _ASSOC_FINANCE_SCHEMA_READY = False
 def _ensure_association_finance_schema():
@@ -1194,6 +1201,7 @@ def assign_member_permissions(request):
 
 @login_required
 def dashboard(request):
+    _ensure_thrift_finance_schema()
     member = Member.objects.filter(user=request.user).first()
     thrift_qs=ThriftMember.objects.filter(portal_user=request.user)
     if member: thrift_qs=ThriftMember.objects.filter(Q(association_member=member)|Q(portal_user=request.user))
@@ -1257,6 +1265,9 @@ def dashboard(request):
         "graduation_stats": Member.objects.filter(status="ACTIVE").exclude(graduation_year__isnull=True).values("graduation_year").annotate(total=Count("id")).order_by("-graduation_year"),
         "department_stats": Member.objects.filter(status="ACTIVE").exclude(department="").values("department").annotate(total=Count("id")).order_by("department"),
         "thrift_member": thrift_member,
+        "thrift_registration_notice": (thrift_member if thrift_member and (thrift_member.status == "PENDING" or thrift_member.amount_change_pending) else None),
+        "pending_thrift_registrations": ThriftMember.objects.filter(Q(status="PENDING")|Q(amount_change_pending=True)).select_related("portal_user","association_member").order_by("created_at") if _thrift_committee(request.user) else ThriftMember.objects.none(),
+        "can_review_thrift_registrations": _thrift_committee(request.user),
         "members_total": Member.objects.filter(status="ACTIVE").count() if is_member_admin else 0,
         "pending_total": Member.objects.filter(status="PENDING").count() if is_member_admin else 0,
         "dues_total": (Payment.objects.filter(status__in=["SUCCESS", "MANUAL"], assessment__assessment_type="DUES").aggregate(v=Sum("amount"))["v"] or Decimal("0.00")) if is_member_admin else Decimal("0.00"),
@@ -2376,6 +2387,7 @@ def _allocate_thrift_payment(payment):
 
 @login_required
 def thrift_join(request):
+    _ensure_thrift_finance_schema()
     if request.method == "POST":
         try:
             amount=Decimal(request.POST.get("proposed_monthly_amount","0"))
@@ -2388,19 +2400,30 @@ def thrift_join(request):
         if existing:
             if not existing.portal_user_id: existing.portal_user=request.user
             existing.proposed_monthly_amount=amount; existing.amount_change_pending=True; existing.save()
-            messages.success(request,"Your proposed contribution change has been submitted for Thrift Committee Chairman approval.")
+            messages.success(request,"Your proposed contribution change has been submitted for approval by an authorised Thrift Committee member or Admin.")
             return redirect("dashboard")
         ThriftMember.objects.create(association_member=linked,portal_user=request.user,
             full_name=request.POST.get("full_name","").strip() or (linked.full_name if linked else request.user.get_full_name()),
             phone=request.POST.get("phone","").strip() or (linked.phone if linked else ""),
             bank_name=request.POST.get("bank_name","").strip(),
+            account_name=request.POST.get("account_name","").strip() or (linked.full_name if linked else request.user.get_full_name() or request.user.get_username()),
             account_number=request.POST.get("account_number","").strip(),
             proposed_monthly_amount=amount,status="PENDING")
-        messages.success(request,"Thrift registration submitted. The Thrift Committee Chairman must approve your contribution amount before activation.")
+        messages.success(request,"Thrift registration submitted successfully. It is awaiting approval by an authorised Thrift Committee member or Admin. The approval notice and status will appear on your dashboard.")
         return redirect("dashboard")
     linked=Member.objects.filter(user=request.user,status="ACTIVE").first()
     thrift_member=ThriftMember.objects.filter(Q(association_member=linked)|Q(portal_user=request.user)).first() if linked else ThriftMember.objects.filter(portal_user=request.user).first()
-    return render(request,"portal/thrift_join.html",{"member":linked,"thrift_member":thrift_member})
+    account_name = (
+        (getattr(thrift_member, "account_name", "") or "").strip()
+        or (getattr(linked, "full_name", "") or "").strip()
+        or request.user.get_full_name().strip()
+        or request.user.get_username()
+    )
+    return render(request,"portal/thrift_join.html",{
+        "member": linked,
+        "thrift_member": thrift_member,
+        "account_name": account_name,
+    })
 
 def _second_sunday(year, month):
     first=date(year,month,1)
@@ -2457,8 +2480,8 @@ def thrift_dashboard(request):
                 messages.success(request,"Thrift settings updated.")
             except Exception: messages.error(request,"Enter a positive share value, cutoff month 1–12 and commission percentage 0–100.")
         elif action=="approve_member":
-            if not _thrift_role(request.user,"CHAIRMAN"):
-                raise PermissionDenied("Only the Thrift Committee Chairman can approve a member or contribution amount.")
+            if not _thrift_committee(request.user):
+                raise PermissionDenied("Only an authorised Thrift Committee member or Admin can approve a thrift registration or contribution change.")
             obj=get_object_or_404(ThriftMember,pk=request.POST.get("member_id"))
             is_change=obj.amount_change_pending
             obj.monthly_amount=obj.proposed_monthly_amount; obj.status="ACTIVE"; obj.amount_change_pending=False; obj.approved_by=request.user
@@ -2469,7 +2492,7 @@ def thrift_dashboard(request):
             AuditTrail.objects.create(actor=request.user,action="APPROVE",model_name="ThriftMember",object_id=str(obj.pk),description=f"Approved thrift membership/contribution for {obj.full_name}.")
             messages.success(request,f"{obj.full_name}'s thrift membership/contribution has been approved.")
         elif action=="reject_member":
-            if not _thrift_role(request.user,"CHAIRMAN"): raise PermissionDenied
+            if not _thrift_committee(request.user): raise PermissionDenied
             obj=get_object_or_404(ThriftMember,pk=request.POST.get("member_id")); obj.status="INACTIVE"; obj.save()
             messages.warning(request,"Thrift registration declined.")
         elif action=="record_payment":
@@ -2656,6 +2679,7 @@ def thrift_dashboard(request):
     computed_interest=ThriftLoanRepayment.objects.filter(paid_on__year=dividend_year,status="APPROVED").aggregate(v=Sum("interest_paid"))["v"] or Decimal("0")
     return render(request,"portal/thrift_dashboard.html",{
         "settings_obj":settings_obj,"members":members,"pending_members":pending_members,
+        "can_review_thrift_registrations": True,
         "registered_members":Member.objects.filter(status="ACTIVE").order_by("full_name"),
         "borrower_portal_users":User.objects.filter(is_active=True, is_superuser=False).order_by("first_name","last_name","username"),
         "pending_payments":pending_payments,"payments":ThriftPayment.objects.select_related("member")[:100],

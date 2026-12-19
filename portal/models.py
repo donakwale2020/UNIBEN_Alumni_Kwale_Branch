@@ -505,6 +505,7 @@ class ThriftMember(models.Model):
     full_name = models.CharField(max_length=180)
     phone = models.CharField(max_length=40)
     bank_name = models.CharField(max_length=100)
+    account_name = models.CharField(max_length=180, blank=True)
     account_number = models.CharField(max_length=30)
     proposed_monthly_amount = models.DecimalField(max_digits=12, decimal_places=2)
     joined_on = models.DateField(default=timezone.localdate)
