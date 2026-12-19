@@ -489,6 +489,7 @@ class ThriftCommitteeMember(models.Model):
 class ThriftSettings(models.Model):
     fixed_share_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1000.00"))
     cutoff_month = models.PositiveSmallIntegerField(default=12, help_text="Last contribution month (1=January ... 12=December) for dividend eligibility.")
+    contribution_change_cutoff_month = models.PositiveSmallIntegerField(default=12, help_text="Last calendar month in which members may change their proposed monthly contribution (inclusive).")
     dividend_admin_commission_percent = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("10.000"))
     member_admin_fee_percent = models.DecimalField(max_digits=7, decimal_places=3, default=Decimal("2.000"))
     nonmember_admin_fee_percent = models.DecimalField(max_digits=7, decimal_places=3, default=Decimal("5.000"))

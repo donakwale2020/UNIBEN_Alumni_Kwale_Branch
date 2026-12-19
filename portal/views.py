@@ -159,7 +159,7 @@ def _ensure_payment_schema():
 def _ensure_thrift_finance_schema():
     """Safely add receipt and approval fields to legacy thrift tables."""
     from django.db import connection
-    for model in (ThriftMember, ThriftPayment, ThriftLoanRepayment):
+    for model in (ThriftSettings, ThriftMember, ThriftPayment, ThriftLoanRepayment):
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
         if model._meta.db_table not in tables:
@@ -2398,9 +2398,21 @@ def thrift_join(request):
         linked=Member.objects.filter(user=request.user,status="ACTIVE").first()
         existing=ThriftMember.objects.filter(Q(association_member=linked)|Q(portal_user=request.user)).first() if linked else ThriftMember.objects.filter(portal_user=request.user).first()
         if existing:
+            if existing.status != "ACTIVE":
+                messages.error(request,"Your thrift registration is still awaiting approval. You cannot submit a contribution change until it is approved.")
+                return redirect("dashboard")
+            settings_obj = _thrift_settings()
+            today = timezone.localdate()
+            if today.month > settings_obj.contribution_change_cutoff_month:
+                cutoff_name = date(today.year, settings_obj.contribution_change_cutoff_month, 1).strftime("%B")
+                messages.error(request, f"The deadline for changing your proposed contribution ({cutoff_name}) has passed. You may submit a change again during the next contribution-change window.")
+                return redirect("dashboard")
+            if amount == (existing.monthly_amount or existing.proposed_monthly_amount):
+                messages.info(request,"The amount entered is already your current approved monthly contribution.")
+                return redirect("dashboard")
             if not existing.portal_user_id: existing.portal_user=request.user
             existing.proposed_monthly_amount=amount; existing.amount_change_pending=True; existing.save()
-            messages.success(request,"Your proposed contribution change has been submitted for approval by an authorised Thrift Committee member or Admin.")
+            messages.success(request,"Your proposed contribution change has been submitted for approval. Your existing approved contribution remains in force until approval.")
             return redirect("dashboard")
         ThriftMember.objects.create(association_member=linked,portal_user=request.user,
             full_name=request.POST.get("full_name","").strip() or (linked.full_name if linked else request.user.get_full_name()),
@@ -2419,10 +2431,13 @@ def thrift_join(request):
         or request.user.get_full_name().strip()
         or request.user.get_username()
     )
+    settings_obj = _thrift_settings()
+    cutoff_name = date(timezone.localdate().year, settings_obj.contribution_change_cutoff_month, 1).strftime("%B")
     return render(request,"portal/thrift_join.html",{
         "member": linked,
         "thrift_member": thrift_member,
         "account_name": account_name,
+        "contribution_cutoff_name": cutoff_name,
     })
 
 def _second_sunday(year, month):
@@ -2464,21 +2479,23 @@ def thrift_dashboard(request):
             try:
                 unit=Decimal(request.POST.get("fixed_share_amount","0"))
                 cutoff=int(request.POST.get("cutoff_month","0"))
+                contribution_cutoff=int(request.POST.get("contribution_change_cutoff_month","0"))
                 pct=Decimal(request.POST.get("dividend_admin_commission_percent","0"))
                 ma=Decimal(request.POST.get("member_admin_fee_percent","0")); na=Decimal(request.POST.get("nonmember_admin_fee_percent","0"))
                 mi=Decimal(request.POST.get("member_interest_percent","0")); ni=Decimal(request.POST.get("nonmember_interest_percent","0"))
-                if unit<=0 or not 1<=cutoff<=12 or any(x<0 or x>100 for x in (pct,ma,na,mi,ni)): raise ValueError()
+                if unit<=0 or not 1<=cutoff<=12 or not 1<=contribution_cutoff<=12 or any(x<0 or x>100 for x in (pct,ma,na,mi,ni)): raise ValueError()
                 for thrift_member in ThriftMember.objects.filter(status="ACTIVE"):
                     if (thrift_member.monthly_amount or Decimal("0")) % unit != 0: raise ValueError()
                 settings_obj.fixed_share_amount=unit; settings_obj.cutoff_month=cutoff
+                settings_obj.contribution_change_cutoff_month=contribution_cutoff
                 settings_obj.dividend_admin_commission_percent=pct
                 settings_obj.member_admin_fee_percent=ma; settings_obj.nonmember_admin_fee_percent=na
                 settings_obj.member_interest_percent=mi; settings_obj.nonmember_interest_percent=ni
                 settings_obj.updated_by=request.user
                 settings_obj.save()
-                AuditTrail.objects.create(actor=request.user,action="UPDATE",model_name="ThriftSettings",object_id=str(settings_obj.pk),description="Updated thrift share, cutoff, commission and loan rates.")
+                AuditTrail.objects.create(actor=request.user,action="UPDATE",model_name="ThriftSettings",object_id=str(settings_obj.pk),description="Updated thrift share, dividend cutoff, contribution-change cutoff, commission and loan rates.")
                 messages.success(request,"Thrift settings updated.")
-            except Exception: messages.error(request,"Enter a positive share value, cutoff month 1–12 and commission percentage 0–100.")
+            except Exception: messages.error(request,"Enter a positive share value, both cutoff months 1–12 and commission percentage 0–100.")
         elif action=="approve_member":
             if not _thrift_committee(request.user):
                 raise PermissionDenied("Only an authorised Thrift Committee member or Admin can approve a thrift registration or contribution change.")
