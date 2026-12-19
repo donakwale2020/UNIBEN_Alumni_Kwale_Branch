@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth import update_session_auth_hash
 from django.db.models import Sum, Count, Value, CharField
 from django.db.models.functions import Lower, Trim, Replace
 from django.db import IntegrityError, transaction
@@ -2710,6 +2711,7 @@ def thrift_dashboard(request):
         "is_thrift_chairman":_thrift_role(request.user,"CHAIRMAN"),
         "is_thrift_secretary":_thrift_role(request.user,"SECRETARY"),
         "can_manage_committee":_thrift_association_admin(request.user),
+        "is_thrift_committee_member":ThriftCommitteeMember.objects.filter(user=request.user, active=True).exists(),
         "today":timezone.localdate(),
     })
 
@@ -2730,7 +2732,10 @@ def thrift_committee_manage(request):
             if not (is_team_member or is_association_admin):
                 raise PermissionDenied("Only a Thrift Committee member, Admin or Superuser can create another committee login.")
             member_id = request.POST.get("member_id", "").strip()
-            selected_member = Member.objects.filter(pk=member_id, status="ACTIVE").first()
+            selected_member = Member.objects.filter(
+                pk=member_id, status="ACTIVE", user__isnull=True,
+                thrift_memberships__status="ACTIVE",
+            ).distinct().first()
             username = request.POST.get("new_username", "").strip()
             first_name = selected_member.first_name if selected_member else ""
             last_name = selected_member.surname if selected_member else ""
@@ -2758,7 +2763,13 @@ def thrift_committee_manage(request):
                     messages.error(request, error)
             else:
                 with transaction.atomic():
-                    selected_member = Member.objects.select_for_update().get(pk=selected_member.pk, user__isnull=True)
+                    selected_member = Member.objects.select_for_update().filter(
+                        pk=selected_member.pk, status="ACTIVE", user__isnull=True,
+                        thrift_memberships__status="ACTIVE",
+                    ).distinct().first()
+                    if not selected_member:
+                        messages.error(request, "The selected person no longer has an active Thrift registration or already has a login.")
+                        return redirect("thrift_committee_manage")
                     new_user = User.objects.create_user(username=username, email=email,
                         first_name=first_name, last_name=last_name, password=password1)
                     selected_member.user = new_user
@@ -2783,7 +2794,79 @@ def thrift_committee_manage(request):
         AuditTrail.objects.create(actor=request.user,action="APPOINT",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Appointed {user.username} as {obj.get_role_display()}.")
         messages.success(request,f"{user.username} appointed to the Thrift Management Team.")
         return redirect("thrift_committee_manage")
-    return render(request,"portal/thrift_committee_manage.html",{"team":ThriftCommitteeMember.objects.select_related("user").order_by("-active","role"), "eligible_members":Member.objects.filter(status="ACTIVE", user__isnull=True).order_by("full_name"), "members_with_users":Member.objects.filter(status="ACTIVE", user__isnull=False).select_related("user").order_by("full_name"), "can_appoint":is_association_admin, "can_create_committee_login":(is_team_member or is_association_admin)})
+    return render(request,"portal/thrift_committee_manage.html",{"team":ThriftCommitteeMember.objects.select_related("user").order_by("-active","role"), "eligible_members":Member.objects.filter(
+            status="ACTIVE", user__isnull=True, thrift_memberships__status="ACTIVE"
+        ).distinct().order_by("full_name"), "members_with_users":Member.objects.filter(status="ACTIVE", user__isnull=False).select_related("user").order_by("full_name"), "can_appoint":is_association_admin, "can_create_committee_login":(is_team_member or is_association_admin)})
+
+
+@login_required
+def thrift_account_settings(request):
+    """Allow only an active Thrift Committee appointee to manage their own login."""
+    if not ThriftCommitteeMember.objects.filter(user=request.user, active=True).exists():
+        raise PermissionDenied("Only active Thrift Committee members can manage these account settings.")
+
+    if request.method == "POST":
+        action = request.POST.get("action", "").strip()
+        if action == "change_username":
+            username = request.POST.get("new_username", "").strip()
+            from django.contrib.auth import get_user_model
+            UserModel = get_user_model()
+            from django.core.exceptions import ValidationError
+            username_error = None
+            if not username:
+                username_error = "Enter a username."
+            elif len(username) > UserModel._meta.get_field("username").max_length:
+                username_error = "The username is too long."
+            else:
+                try:
+                    UserModel._meta.get_field("username").run_validators(username)
+                except ValidationError as exc:
+                    username_error = " ".join(exc.messages)
+            if username_error:
+                messages.error(request, username_error)
+            elif UserModel.objects.filter(username__iexact=username).exclude(pk=request.user.pk).exists():
+                messages.error(request, "That username is already in use. Choose another username.")
+            else:
+                request.user.username = username
+                request.user.save(update_fields=["username"])
+                AuditTrail.objects.create(actor=request.user, action="CHANGE_THRIFT_USERNAME",
+                    model_name="User", object_id=str(request.user.pk),
+                    description="Changed own Thrift Committee login username.")
+                messages.success(request, "Your username has been updated.")
+        elif action == "change_password":
+            from django.contrib.auth.password_validation import validate_password
+            from django.core.exceptions import ValidationError
+            old_password = request.POST.get("old_password", "")
+            new_password1 = request.POST.get("new_password1", "")
+            new_password2 = request.POST.get("new_password2", "")
+            errors = []
+            if not request.user.check_password(old_password):
+                errors.append("Your current password is incorrect.")
+            if new_password1 != new_password2:
+                errors.append("The new passwords do not match.")
+            if not new_password1:
+                errors.append("Enter a new password.")
+            else:
+                try:
+                    validate_password(new_password1, user=request.user)
+                except ValidationError as exc:
+                    errors.extend(exc.messages)
+            if errors:
+                for error in errors:
+                    messages.error(request, error)
+            else:
+                request.user.set_password(new_password1)
+                request.user.save(update_fields=["password"])
+                update_session_auth_hash(request, request.user)
+                AuditTrail.objects.create(actor=request.user, action="CHANGE_THRIFT_PASSWORD",
+                    model_name="User", object_id=str(request.user.pk),
+                    description="Changed own Thrift Committee login password.")
+                messages.success(request, "Your password has been changed successfully.")
+        else:
+            messages.error(request, "Select a valid account settings action.")
+        return redirect("thrift_account_settings")
+
+    return render(request, "portal/thrift_account_settings.html", {})
 
 @login_required
 @require_POST

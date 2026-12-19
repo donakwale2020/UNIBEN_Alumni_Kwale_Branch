@@ -7,6 +7,7 @@
 </div>{% endif %}
 {% if loan_admin_fee_accounts %}<div class="content-card mb-4"><h3 class="h5">Loan Administration Fee Collection Account(s)</h3><p class="text-muted">Active, complete accounts configured for loan administration fee collections.</p>{% for a in loan_admin_fee_accounts %}<div class="border rounded p-3 mb-2"><strong>{{a.bank_name}}</strong><div>{{a.account_name}}</div><div class="fw-bold">{{a.account_number}}</div></div>{% endfor %}</div>{% endif %}
 <div class="d-flex flex-wrap gap-2 mb-4">
+{% if is_thrift_committee_member %}<a class="btn btn-outline-purple" href="{% url 'thrift_account_settings' %}">Account Settings (Username / Password)</a>{% endif %}
 <a class="btn btn-outline-purple" href="{% url 'thrift_report_download' 'members' %}">Export Financial Member Register</a>
 <a class="btn btn-outline-purple" href="{% url 'thrift_report_download' 'payments' %}">Export Payment Register</a>
 <a class="btn btn-outline-purple" href="{% url 'thrift_report_download' 'loans' %}">Export Loan Register</a>

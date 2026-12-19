@@ -13,6 +13,7 @@ urlpatterns = [
  path("thrift/join/", views.thrift_join, name="thrift_join"),
  path("thrift/manage/", views.thrift_dashboard, name="thrift_dashboard"),
  path("thrift/committee/", views.thrift_committee_manage, name="thrift_committee_manage"),
+ path("thrift/committee/account-settings/", views.thrift_account_settings, name="thrift_account_settings"),
  path("thrift/committee/<int:pk>/remove/", views.thrift_team_remove, name="thrift_team_remove"),
  path("thrift/dividend/<int:run_id>/", views.thrift_dividend_schedule, name="thrift_dividend_schedule"),
  path("thrift/export/<str:report_type>/", views.thrift_report_download, name="thrift_report_download"),
