@@ -2732,10 +2732,10 @@ def thrift_committee_manage(request):
             if not (is_team_member or is_association_admin):
                 raise PermissionDenied("Only a Thrift Committee member, Admin or Superuser can create another committee login.")
             member_id = request.POST.get("member_id", "").strip()
-            selected_member = Member.objects.filter(
-                pk=member_id, status="ACTIVE", user__isnull=True,
-                thrift_memberships__status="ACTIVE",
-            ).distinct().first()
+            appointment = ThriftCommitteeMember.objects.select_related("member").filter(
+                member_id=member_id, member__status="ACTIVE", user__isnull=True, active=True,
+            ).first()
+            selected_member = appointment.member if appointment else None
             username = request.POST.get("new_username", "").strip()
             first_name = selected_member.first_name if selected_member else ""
             last_name = selected_member.surname if selected_member else ""
@@ -2746,9 +2746,7 @@ def thrift_committee_manage(request):
             if not username or User.objects.filter(username__iexact=username).exists():
                 errors.append("Enter a username that is not already in use.")
             if not selected_member:
-                errors.append("Select an existing registered member.")
-            elif selected_member.user_id:
-                errors.append("This member already has a login. Use the Appoint / Change Team Role section.")
+                errors.append("Select an active member who has already been appointed to the Thrift Management Committee and does not yet have a login.")
             if password1 != password2:
                 errors.append("The passwords do not match.")
             if not password1:
@@ -2763,18 +2761,19 @@ def thrift_committee_manage(request):
                     messages.error(request, error)
             else:
                 with transaction.atomic():
-                    selected_member = Member.objects.select_for_update().filter(
-                        pk=selected_member.pk, status="ACTIVE", user__isnull=True,
-                        thrift_memberships__status="ACTIVE",
-                    ).distinct().first()
-                    if not selected_member:
-                        messages.error(request, "The selected person no longer has an active Thrift registration or already has a login.")
+                    appointment = ThriftCommitteeMember.objects.select_for_update().select_related("member").filter(
+                        member_id=selected_member.pk, member__status="ACTIVE", user__isnull=True, active=True,
+                    ).first()
+                    if not appointment or Member.objects.filter(pk=selected_member.pk).exclude(user__isnull=True).exists():
+                        messages.error(request, "This person no longer has an active committee appointment or already has a login.")
                         return redirect("thrift_committee_manage")
                     new_user = User.objects.create_user(username=username, email=email,
                         first_name=first_name, last_name=last_name, password=password1)
                     selected_member.user = new_user
                     selected_member.save(update_fields=["user"])
-                    team_obj = ThriftCommitteeMember.objects.create(user=new_user, role="MEMBER", active=True)
+                    appointment.user = new_user
+                    appointment.save(update_fields=["user"])
+                    team_obj = appointment
                     AuditTrail.objects.create(actor=request.user, action="CREATE_THRIFT_LOGIN",
                         model_name="ThriftCommitteeMember", object_id=str(team_obj.pk),
                         description=f"Created committee login {username}.")
@@ -2784,19 +2783,30 @@ def thrift_committee_manage(request):
         if not is_association_admin:
             raise PermissionDenied("Only the Association Admin, Chairman or Secretary can appoint or change committee roles.")
         member_id = request.POST.get("member_id", "").strip()
-        selected_member = get_object_or_404(Member.objects.select_related("user"), pk=member_id, status="ACTIVE", user__isnull=False)
-        user = selected_member.user
+        selected_member = get_object_or_404(Member.objects.select_related("user"), pk=member_id, status="ACTIVE")
         role=request.POST.get("role","MEMBER")
         if role not in ("CHAIRMAN","SECRETARY","MEMBER"): raise PermissionDenied
         if role in ("CHAIRMAN","SECRETARY"):
-            ThriftCommitteeMember.objects.filter(role=role,active=True).exclude(user=user).update(active=False)
-        obj,created=ThriftCommitteeMember.objects.update_or_create(user=user,defaults={"role":role,"active":True})
-        AuditTrail.objects.create(actor=request.user,action="APPOINT",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Appointed {user.username} as {obj.get_role_display()}.")
-        messages.success(request,f"{user.username} appointed to the Thrift Management Team.")
+            ThriftCommitteeMember.objects.filter(role=role,active=True).exclude(member=selected_member).update(active=False)
+        obj,created=ThriftCommitteeMember.objects.update_or_create(
+            member=selected_member,
+            defaults={"user":selected_member.user, "role":role, "active":True},
+        )
+        appointed_name = selected_member.full_name
+        AuditTrail.objects.create(actor=request.user,action="APPOINT",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Appointed {appointed_name} as {obj.get_role_display()}.")
+        messages.success(request,f"{appointed_name} appointed to the Thrift Management Team. A committee login can now be created for this person.")
         return redirect("thrift_committee_manage")
-    return render(request,"portal/thrift_committee_manage.html",{"team":ThriftCommitteeMember.objects.select_related("user").order_by("-active","role"), "eligible_members":Member.objects.filter(
-            status="ACTIVE", user__isnull=True, thrift_memberships__status="ACTIVE"
-        ).distinct().order_by("full_name"), "members_with_users":Member.objects.filter(status="ACTIVE", user__isnull=False).select_related("user").order_by("full_name"), "can_appoint":is_association_admin, "can_create_committee_login":(is_team_member or is_association_admin)})
+    return render(request,"portal/thrift_committee_manage.html",{
+        "team":ThriftCommitteeMember.objects.select_related("user","member").order_by("-active","role"),
+        "appointed_members":Member.objects.filter(
+            status="ACTIVE", user__isnull=True,
+            thrift_committee_appointment__active=True,
+            thrift_committee_appointment__user__isnull=True,
+        ).order_by("full_name"),
+        "members_with_users":Member.objects.filter(status="ACTIVE").order_by("full_name"),
+        "can_appoint":is_association_admin,
+        "can_create_committee_login":(is_team_member or is_association_admin),
+    })
 
 
 @login_required
@@ -2873,7 +2883,7 @@ def thrift_account_settings(request):
 def thrift_team_remove(request, pk):
     if not _thrift_association_admin(request.user): raise PermissionDenied
     obj=get_object_or_404(ThriftCommitteeMember,pk=pk); obj.active=False; obj.save()
-    AuditTrail.objects.create(actor=request.user,action="DEACTIVATE",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Deactivated thrift team appointment for {obj.user.username}.")
+    AuditTrail.objects.create(actor=request.user,action="DEACTIVATE",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Deactivated thrift team appointment for {(obj.member.full_name if obj.member_id else (obj.user.username if obj.user_id else str(obj.pk)))}.")
     messages.success(request,"Team appointment deactivated. Historical records are retained.")
     return redirect("thrift_committee_manage")
 

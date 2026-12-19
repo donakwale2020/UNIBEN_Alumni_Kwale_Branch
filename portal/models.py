@@ -480,11 +480,18 @@ class AuditTrail(models.Model):
 # ---------------------------------------------------------------------------
 class ThriftCommitteeMember(models.Model):
     ROLE_CHOICES = [("CHAIRMAN","Thrift Committee Chairman"),("SECRETARY","Thrift Committee Secretary"),("MEMBER","Committee Member")]
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="thrift_committee_role")
+    # Appointment is attached to the registered Association member first.
+    # A portal user may be linked later when the committee login is created.
+    member = models.OneToOneField(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="thrift_committee_appointment")
+    user = models.OneToOneField(User, on_delete=models.CASCADE, null=True, blank=True, related_name="thrift_committee_role")
     role = models.CharField(max_length=12, choices=ROLE_CHOICES, default="MEMBER")
     active = models.BooleanField(default=True)
     appointed_at = models.DateTimeField(auto_now_add=True)
-    def __str__(self): return f"{self.user.get_full_name() or self.user.username} – {self.get_role_display()}"
+    def __str__(self):
+        person = (self.member.full_name if self.member_id else "") or (
+            (self.user.get_full_name() or self.user.username) if self.user_id else "Unlinked committee appointment"
+        )
+        return f"{person} – {self.get_role_display()}"
 
 class ThriftSettings(models.Model):
     fixed_share_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("1000.00"))
