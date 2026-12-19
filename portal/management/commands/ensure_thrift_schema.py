@@ -3,7 +3,7 @@ from django.db import connection
 from portal.models import (
     DownloadItem, ThriftCommitteeMember, ThriftSettings, ThriftMember,
     ThriftContributionRate, ThriftPayment, ThriftMonthAllocation, ThriftLoan, ThriftLoanRepayment,
-    ThriftLoanSnapshot, ThriftOtherIncome, ThriftDividendRun, ThriftDividendLine,
+    ThriftLoanSnapshot, ThriftOtherIncome, ThriftDividendRun, ThriftDividendLine, ThriftLoanSurety,
 )
 
 class Command(BaseCommand):
@@ -13,7 +13,7 @@ class Command(BaseCommand):
         models = [
             ThriftCommitteeMember, ThriftSettings, ThriftMember, ThriftContributionRate, ThriftPayment,
             ThriftMonthAllocation, ThriftLoan, ThriftLoanRepayment,
-            ThriftLoanSnapshot, ThriftOtherIncome, ThriftDividendRun, ThriftDividendLine,
+            ThriftLoanSnapshot, ThriftOtherIncome, ThriftDividendRun, ThriftDividendLine, ThriftLoanSurety,
         ]
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
@@ -31,7 +31,7 @@ class Command(BaseCommand):
                 editor.add_field(DownloadItem, field)
             self.stdout.write(self.style.SUCCESS("Added DownloadItem.thrift_report"))
         # Add fields introduced to existing payment and loan-repayment tables.
-        for model in (ThriftPayment, ThriftLoanRepayment):
+        for model in (ThriftPayment, ThriftLoanRepayment, ThriftLoan):
             with connection.cursor() as cursor:
                 columns = {c.name for c in connection.introspection.get_table_description(cursor, model._meta.db_table)}
             missing = [f for f in model._meta.local_fields if f.column not in columns]

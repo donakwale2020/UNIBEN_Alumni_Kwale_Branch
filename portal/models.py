@@ -588,11 +588,25 @@ class ThriftLoan(models.Model):
     status = models.CharField(max_length=8, choices=STATUS, default="ACTIVE")
     notes = models.TextField(blank=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    borrower_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="thrift_borrower_loans")
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta: ordering = ["status","borrower_name"]
     @property
     def total_outstanding(self): return self.principal_balance + self.interest_due
     def __str__(self): return f"{self.borrower_name} – {self.principal_balance}"
+
+class ThriftLoanSurety(models.Model):
+    """A registered association member guaranteeing an active thrift loan."""
+    loan = models.ForeignKey(ThriftLoan, on_delete=models.CASCADE, related_name="sureties")
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="thrift_surety_obligations")
+    signed_at = models.DateTimeField(auto_now_add=True)
+    notes = models.CharField(max_length=255, blank=True)
+    class Meta:
+        ordering = ["member__full_name"]
+        constraints = [models.UniqueConstraint(fields=["loan", "member"], name="unique_thrift_loan_surety")]
+    def __str__(self):
+        return f"{self.member.full_name} – surety for {self.loan.borrower_name}"
+
 
 class ThriftLoanRepayment(models.Model):
     loan = models.ForeignKey(ThriftLoan, on_delete=models.PROTECT, related_name="repayments")

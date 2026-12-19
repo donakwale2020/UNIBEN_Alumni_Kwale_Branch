@@ -1229,7 +1229,14 @@ def dashboard(request):
             member=thrift_member, status="APPROVED"
         ).aggregate(v=Sum("amount"))["v"] or Decimal("0.00")
     is_member_admin = _content_manager_required(request.user) or request.user.is_superuser
+    borrower_filter = Q(borrower_user=request.user)
+    if thrift_member:
+        borrower_filter |= Q(member=thrift_member)
+    personal_active_loans = ThriftLoan.objects.filter(borrower_filter, status="ACTIVE").distinct().prefetch_related("repayments", "sureties")
+    personal_surety_loans = ThriftLoan.objects.filter(sureties__member=member, status="ACTIVE").distinct().prefetch_related("repayments", "sureties") if member else ThriftLoan.objects.none()
     context = {
+        "personal_active_loans": personal_active_loans,
+        "personal_surety_loans": personal_surety_loans,
         "member": member,
         "is_member_admin": is_member_admin,
         "can_manage_executive_register": _can_manage_executive_register(request.user),
@@ -2536,12 +2543,34 @@ def thrift_dashboard(request):
             linked=get_object_or_404(ThriftMember,pk=request.POST.get("thrift_member_id"),status="ACTIVE") if is_member else None
             name=linked.full_name if linked else request.POST.get("borrower_name","").strip()
             if not name: messages.error(request,"Enter the non-member borrower name."); return redirect("thrift_dashboard")
+            surety_required=request.POST.get("surety_required") == "yes"
+            surety_count_raw=request.POST.get("surety_count","0")
+            try: surety_count=int(surety_count_raw)
+            except (TypeError, ValueError): surety_count=0
+            surety_ids=[value for value in request.POST.getlist("surety_member_ids") if value]
+            if surety_required and surety_count not in (1,2):
+                messages.error(request,"Select whether one or two registered members must stand as surety."); return redirect("thrift_dashboard")
+            if surety_required and len(set(surety_ids)) != surety_count:
+                messages.error(request,f"Select exactly {surety_count} different registered member(s) as surety."); return redirect("thrift_dashboard")
+            sureties=list(Member.objects.filter(pk__in=surety_ids,status="ACTIVE"))
+            if surety_required and len(sureties) != surety_count:
+                messages.error(request,"One or more selected sureties are not active registered members."); return redirect("thrift_dashboard")
+            if linked and any(x.pk == linked.association_member_id for x in sureties):
+                messages.error(request,"The borrower cannot stand as their own surety."); return redirect("thrift_dashboard")
             rate=settings_obj.member_interest_percent if is_member else settings_obj.nonmember_interest_percent
             fee_rate=settings_obj.member_admin_fee_percent if is_member else settings_obj.nonmember_admin_fee_percent
             fee=principal*fee_rate/Decimal("100")
-            new_loan=ThriftLoan.objects.create(borrower_name=name,member=linked,is_member=is_member,principal_original=principal,
+            borrower_user = None
+            if not is_member and request.POST.get("borrower_user_id"):
+                borrower_user = User.objects.filter(pk=request.POST.get("borrower_user_id"), is_active=True).first()
+                if not borrower_user:
+                    messages.error(request,"Select a valid active portal account for the non-member borrower.")
+                    return redirect("thrift_dashboard")
+            new_loan=ThriftLoan.objects.create(borrower_name=name,member=linked,is_member=is_member,borrower_user=borrower_user,principal_original=principal,
                 principal_balance=principal,interest_rate_monthly=rate,admin_fee_rate=fee_rate,admin_fee_amount=fee,
                 created_by=request.user)
+            for surety_member in sureties:
+                ThriftLoanSurety.objects.create(loan=new_loan,member=surety_member)
             AuditTrail.objects.create(actor=request.user,action="CREATE",model_name="ThriftLoan",object_id=str(new_loan.pk),description=f"Recorded loan for {name}; admin fee {fee}.")
             messages.success(request,f"Loan recorded. Administrative fee: ₦{fee:,.2f}.")
         elif action=="repayment":
@@ -2627,6 +2656,8 @@ def thrift_dashboard(request):
     computed_interest=ThriftLoanRepayment.objects.filter(paid_on__year=dividend_year,status="APPROVED").aggregate(v=Sum("interest_paid"))["v"] or Decimal("0")
     return render(request,"portal/thrift_dashboard.html",{
         "settings_obj":settings_obj,"members":members,"pending_members":pending_members,
+        "registered_members":Member.objects.filter(status="ACTIVE").order_by("full_name"),
+        "borrower_portal_users":User.objects.filter(is_active=True, is_superuser=False).order_by("first_name","last_name","username"),
         "pending_payments":pending_payments,"payments":ThriftPayment.objects.select_related("member")[:100],
         "pending_loan_repayments":ThriftLoanRepayment.objects.filter(status="PENDING").select_related("loan")[:100],
         "loans":loans,"active_loans":active_loans,"thrift_members":members.filter(status="ACTIVE"),
