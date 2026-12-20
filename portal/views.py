@@ -2808,7 +2808,6 @@ def thrift_committee_manage(request):
                 pk=appointment_id,
                 thrift_member__isnull=False,
                 thrift_member__status="ACTIVE",
-                user__isnull=True,
                 active=True,
             ).first()
             thrift_person = appointment.thrift_member if appointment else None
@@ -2847,6 +2846,21 @@ def thrift_committee_manage(request):
                     while User.objects.filter(username__iexact=username).exists():
                         next_number += 1
                         username = f"member{next_number}"
+            # Older appointments may already point to the member's ordinary
+            # Association login. That account is not necessarily the dedicated
+            # committee login. Replace only the appointment link when creating
+            # the generated committee credential; never delete the old account.
+            if appointment and appointment.user_id:
+                current_username = (appointment.user.username or "").casefold()
+                has_generated_committee_login = (
+                    (appointment.role == "CHAIRMAN" and current_username == "chairman")
+                    or (appointment.role == "SECRETARY" and current_username == "secretary")
+                    or (appointment.role == "MEMBER" and re.fullmatch(r"member\d+", current_username))
+                )
+                if has_generated_committee_login:
+                    messages.error(request, f"This appointment already has its committee login ({appointment.user.username}).")
+                    return redirect("thrift_committee_manage")
+
             password1 = request.POST.get("password1", "")
             password2 = request.POST.get("password2", "")
             errors = []
@@ -2881,7 +2895,6 @@ def thrift_committee_manage(request):
                         pk=appointment.pk,
                         thrift_member__isnull=False,
                         thrift_member__status="ACTIVE",
-                        user__isnull=True,
                         active=True,
                     ).first()
                     if not appointment:
@@ -2971,7 +2984,7 @@ def thrift_committee_manage(request):
         1 for existing in ThriftCommitteeMember.objects.filter(
             role="MEMBER", user__isnull=False
         ).select_related("user")
-        if existing.user.username.casefold() not in {"chairman", "secretary"}
+        if re.fullmatch(r"member\d+", existing.user.username or "", re.IGNORECASE)
     )
     next_member_number = max(max(member_numbers, default=0), member_account_count) + 1
     while User.objects.filter(username__iexact=f"member{next_member_number}").exists():
@@ -2983,12 +2996,20 @@ def thrift_committee_manage(request):
         ).order_by("-active", "role"),
         # Login creation is driven only by active appointments of approved
         # Thrift registrations; Association-only members are never included.
-        "appointed_members": ThriftCommitteeMember.objects.filter(
-            active=True,
-            user__isnull=True,
-            thrift_member__isnull=False,
-            thrift_member__status="ACTIVE",
-        ).select_related("thrift_member", "thrift_member__association_member").order_by("thrift_member__full_name"),
+        "appointed_members": [
+            appointment for appointment in ThriftCommitteeMember.objects.filter(
+                active=True,
+                thrift_member__isnull=False,
+                thrift_member__status="ACTIVE",
+            ).select_related("user", "thrift_member", "thrift_member__association_member").order_by("thrift_member__full_name")
+            if not (
+                appointment.user_id and (
+                    (appointment.role == "CHAIRMAN" and appointment.user.username.casefold() == "chairman")
+                    or (appointment.role == "SECRETARY" and appointment.user.username.casefold() == "secretary")
+                    or (appointment.role == "MEMBER" and re.fullmatch(r"member\d+", appointment.user.username or "", re.IGNORECASE))
+                )
+            )
+        ],
         "next_member_username": f"member{next_member_number}",
         # Appointment selection is the approved Thrift register, not Member.
         "thrift_members_for_appointment": ThriftMember.objects.filter(
