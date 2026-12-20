@@ -2390,6 +2390,27 @@ def _allocate_thrift_payment(payment):
 def thrift_join(request):
     _ensure_thrift_finance_schema()
     if request.method == "POST":
+        linked=Member.objects.filter(user=request.user,status="ACTIVE").first()
+        existing=ThriftMember.objects.filter(Q(association_member=linked)|Q(portal_user=request.user)).first() if linked else ThriftMember.objects.filter(portal_user=request.user).first()
+        if request.POST.get("action") == "update_details":
+            if not existing or existing.status != "ACTIVE":
+                messages.error(request, "Only an approved thrift member can update registered details.")
+                return redirect("thrift_join")
+            old = {"phone": existing.phone, "bank_name": existing.bank_name, "account_name": existing.account_name, "account_number": existing.account_number}
+            phone=request.POST.get("phone", "").strip(); bank=request.POST.get("bank_name", "").strip()
+            account_name=request.POST.get("account_name", "").strip(); account_number=request.POST.get("account_number", "").strip()
+            if not all((phone, bank, account_name, account_number)):
+                messages.error(request, "Complete the phone number and all bank account details.")
+                return redirect("thrift_join")
+            existing.phone=phone; existing.bank_name=bank; existing.account_name=account_name; existing.account_number=account_number
+            existing.save(update_fields=["phone", "bank_name", "account_name", "account_number"])
+            AuditTrail.objects.create(actor=request.user, action="UPDATE", model_name="ThriftMember", object_id=str(existing.pk), description=f"Updated thrift registration/bank details for {existing.full_name}; previous details: {old}; new details: {{'phone': phone, 'bank_name': bank, 'account_name': account_name, 'account_number': account_number}}.")
+            messages.success(request, "Your thrift registration and bank details have been updated. Previous payment records remain unchanged.")
+            return redirect("thrift_join")
+        active_fy=ThriftFinancialYear.objects.filter(status="OPEN").order_by("-year").first()
+        if active_fy is None and existing and existing.status == "ACTIVE":
+            messages.error(request, "The thrift financial year is closed. The Committee must open the next financial year before contribution changes can be submitted.")
+            return redirect("thrift_join")
         try:
             amount=Decimal(request.POST.get("proposed_monthly_amount","0"))
             if amount <= 0 or amount % _thrift_settings().fixed_share_amount != 0: raise ValueError()
@@ -2474,8 +2495,53 @@ def thrift_dashboard(request):
     _thrift_require_team(request.user)
     _process_thrift_monthly_snapshots()
     settings_obj=_thrift_settings()
+    current_year=timezone.localdate().year
+    financial_year=ThriftFinancialYear.objects.filter(status="OPEN").order_by("-year").first()
+    if financial_year is None:
+        financial_year, _ = ThriftFinancialYear.objects.get_or_create(year=current_year, defaults={"opened_by": request.user})
     if request.method=="POST":
         action=request.POST.get("action")
+        if action == "close_financial_year":
+            if not (_thrift_role(request.user, "CHAIRMAN") or _thrift_role(request.user, "SECRETARY")):
+                raise PermissionDenied("Only the Thrift Committee Chairman or Secretary can confirm financial-year closure.")
+            year_obj=get_object_or_404(ThriftFinancialYear, pk=request.POST.get("financial_year_id"), status="OPEN")
+            if not ThriftDividendRun.objects.filter(year=year_obj.year).exists():
+                messages.error(request, "Compute and generate the year's dividend schedule before closing the financial year.")
+                return redirect("thrift_dashboard")
+            if _thrift_role(request.user, "CHAIRMAN"):
+                year_obj.chairman_closed_by=request.user
+            elif _thrift_role(request.user, "SECRETARY"):
+                year_obj.secretary_closed_by=request.user
+            if year_obj.chairman_closed_by_id and year_obj.secretary_closed_by_id:
+                if year_obj.chairman_closed_by_id == year_obj.secretary_closed_by_id and not _is_system_admin(request.user):
+                    messages.error(request, "The Chairman and Secretary confirmations must be made by two different accounts.")
+                    return redirect("thrift_dashboard")
+                year_obj.status="CLOSED"; year_obj.closed_at=timezone.now()
+                AuditTrail.objects.create(actor=request.user, action="CLOSE", model_name="ThriftFinancialYear", object_id=str(year_obj.pk), description=f"Thrift financial year {year_obj.year} closed after Chairman and Secretary confirmations. Historical transactions retained; outstanding loans remain open for repayment.")
+                messages.success(request, f"Financial year {year_obj.year} is now CLOSED. Historical transactions and outstanding loans have been retained.")
+            else:
+                messages.success(request, "Your closure confirmation has been recorded. The other officer must also confirm before the year is closed.")
+            year_obj.save()
+            return redirect("thrift_dashboard")
+        elif action == "open_financial_year":
+            if not (_thrift_role(request.user, "CHAIRMAN") or _thrift_role(request.user, "SECRETARY")):
+                raise PermissionDenied("Only the Thrift Committee Chairman or Secretary can open a financial year.")
+            previous=ThriftFinancialYear.objects.order_by("-year").first()
+            if previous and previous.status != "CLOSED":
+                messages.error(request, "Close the current financial year before opening another one.")
+                return redirect("thrift_dashboard")
+            next_year=(previous.year + 1) if previous else current_year
+            opened, created=ThriftFinancialYear.objects.get_or_create(year=next_year, defaults={"status":"OPEN", "opened_by":request.user})
+            if not created and opened.status != "OPEN":
+                messages.error(request, "That financial year is already closed and cannot be reopened. Contact the system administrator for a formal correction.")
+            else:
+                opened.opened_by=request.user; opened.opened_at=timezone.now(); opened.save()
+                AuditTrail.objects.create(actor=request.user, action="OPEN", model_name="ThriftFinancialYear", object_id=str(opened.pk), description=f"Opened thrift financial year {opened.year}. Existing outstanding loans remain available for repayment.")
+                messages.success(request, f"Financial year {opened.year} is now OPEN. Outstanding loans have been carried forward automatically.")
+            return redirect("thrift_dashboard")
+        if financial_year.status == "CLOSED" and action not in ("close_financial_year", "open_financial_year"):
+            messages.error(request, f"Financial year {financial_year.year} is closed. Open the next financial year before recording or approving transactions. Outstanding loans are retained and can be repaid once the new year is open.")
+            return redirect("thrift_dashboard")
         if action=="settings":
             try:
                 unit=Decimal(request.POST.get("fixed_share_amount","0"))
@@ -2691,7 +2757,7 @@ def thrift_dashboard(request):
     pending_payments=ThriftPayment.objects.filter(status="PENDING").select_related("member").order_by("payment_date","id")
     loans=ThriftLoan.objects.all().select_related("member")
     active_loans=loans.filter(status="ACTIVE")
-    dividend_year=int(request.GET.get("year") or timezone.localdate().year)
+    dividend_year=int(request.GET.get("year") or financial_year.year)
     computed_income=ThriftOtherIncome.objects.filter(income_date__year=dividend_year).aggregate(v=Sum("amount"))["v"] or Decimal("0")
     computed_admin_fees=ThriftLoan.objects.filter(disbursed_on__year=dividend_year).aggregate(v=Sum("admin_fee_amount"))["v"] or Decimal("0")
     computed_interest=ThriftLoanRepayment.objects.filter(paid_on__year=dividend_year,status="APPROVED").aggregate(v=Sum("interest_paid"))["v"] or Decimal("0")
@@ -2700,11 +2766,11 @@ def thrift_dashboard(request):
         "can_review_thrift_registrations": True,
         "registered_members":Member.objects.filter(status="ACTIVE").order_by("full_name"),
         "borrower_portal_users":User.objects.filter(is_active=True, is_superuser=False).order_by("first_name","last_name","username"),
-        "pending_payments":pending_payments,"payments":ThriftPayment.objects.select_related("member")[:100],
+        "pending_payments":pending_payments,"payments":ThriftPayment.objects.filter(payment_date__year=financial_year.year).select_related("member")[:100],
         "pending_loan_repayments":ThriftLoanRepayment.objects.filter(status="PENDING").select_related("loan")[:100],
         "loans":loans,"active_loans":active_loans,"thrift_members":members.filter(status="ACTIVE"),
         "dividend_runs":ThriftDividendRun.objects.order_by("-created_at")[:20],
-        "income_items":ThriftOtherIncome.objects.order_by("-income_date","-id")[:100],
+        "income_items":ThriftOtherIncome.objects.filter(income_date__year=financial_year.year).order_by("-income_date","-id")[:100],
         "loan_admin_fee_accounts": _visible_collection_accounts("THRIFT", "LOAN_ADMIN_FEE"),
         "dividend_year":dividend_year,"computed_income":computed_income,
         "computed_admin_fees":computed_admin_fees,"computed_interest":computed_interest,
@@ -2713,40 +2779,87 @@ def thrift_dashboard(request):
         "can_manage_committee":_thrift_association_admin(request.user),
         "is_thrift_committee_member":ThriftCommitteeMember.objects.filter(user=request.user, active=True).exists(),
         "today":timezone.localdate(),
+        "financial_year": financial_year,
+        "financial_years": ThriftFinancialYear.objects.order_by("-year"),
+        "can_manage_financial_year": (_thrift_role(request.user, "CHAIRMAN") or _thrift_role(request.user, "SECRETARY")),
     })
 
 @login_required
 def thrift_committee_manage(request):
-    # Active committee members may create a login for an incoming ordinary committee member.
-    # Only Association administrators/chairman/secretary may appoint or change senior roles.
+    # Only active Thrift Committee members and Association administrators can
+    # create committee logins; only Association Admin/Chairman/Secretary appoint.
     is_team_member = _thrift_committee(request.user)
     is_association_admin = _thrift_association_admin(request.user)
     if not (is_team_member or is_association_admin):
         raise PermissionDenied("Only active Thrift Management Committee members can create committee logins.")
+
     if request.method == "POST":
         action = request.POST.get("action", "appoint")
+
         if action == "create_committee_login":
             from django.contrib.auth.models import User
             from django.contrib.auth.password_validation import validate_password
             from django.core.exceptions import ValidationError
-            if not (is_team_member or is_association_admin):
-                raise PermissionDenied("Only a Thrift Committee member, Admin or Superuser can create another committee login.")
-            member_id = request.POST.get("member_id", "").strip()
-            appointment = ThriftCommitteeMember.objects.select_related("member").filter(
-                member_id=member_id, member__status="ACTIVE", user__isnull=True, active=True,
+
+            appointment_id = request.POST.get("appointment_id", "").strip()
+            appointment = ThriftCommitteeMember.objects.select_related(
+                "thrift_member", "thrift_member__association_member"
+            ).filter(
+                pk=appointment_id,
+                thrift_member__isnull=False,
+                thrift_member__status="ACTIVE",
+                user__isnull=True,
+                active=True,
             ).first()
-            selected_member = appointment.member if appointment else None
-            username = request.POST.get("new_username", "").strip()
-            first_name = selected_member.first_name if selected_member else ""
-            last_name = selected_member.surname if selected_member else ""
-            email = (selected_member.email if selected_member else "")
+            thrift_person = appointment.thrift_member if appointment else None
+            assoc_member = thrift_person.association_member if thrift_person else None
+            full_name = (thrift_person.full_name if thrift_person else "").strip()
+            name_parts = full_name.split()
+            first_name = (assoc_member.first_name if assoc_member and assoc_member.first_name else (name_parts[0] if name_parts else ""))
+            last_name = (assoc_member.surname if assoc_member and assoc_member.surname else (name_parts[-1] if len(name_parts) > 1 else ""))
+            email = getattr(assoc_member, "email", "") if assoc_member else ""
+            # Committee usernames are determined by the appointment role.
+            # Chairman and Secretary have fixed usernames; ordinary members
+            # receive the next sequential memberN username in account-creation order.
+            username = ""
+            if appointment:
+                if appointment.role == "CHAIRMAN":
+                    username = "chairman"
+                elif appointment.role == "SECRETARY":
+                    username = "secretary"
+                else:
+                    import re
+                    used_numbers = []
+                    for existing in ThriftCommitteeMember.objects.filter(
+                        role="MEMBER", user__isnull=False
+                    ).select_related("user"):
+                        match = re.fullmatch(r"member(\d+)", existing.user.username, re.IGNORECASE)
+                        if match:
+                            used_numbers.append(int(match.group(1)))
+                    member_account_count = 0
+                    for existing in ThriftCommitteeMember.objects.filter(
+                        role="MEMBER", user__isnull=False
+                    ).select_related("user"):
+                        if existing.user.username.casefold() not in {"chairman", "secretary"}:
+                            member_account_count += 1
+                    next_number = max(max(used_numbers, default=0), member_account_count) + 1
+                    username = f"member{next_number}"
+                    while User.objects.filter(username__iexact=username).exists():
+                        next_number += 1
+                        username = f"member{next_number}"
             password1 = request.POST.get("password1", "")
             password2 = request.POST.get("password2", "")
             errors = []
-            if not username or User.objects.filter(username__iexact=username).exists():
-                errors.append("Enter a username that is not already in use.")
-            if not selected_member:
-                errors.append("Select an active member who has already been appointed to the Thrift Management Committee and does not yet have a login.")
+
+            if username and User.objects.filter(username__iexact=username).exists():
+                errors.append(
+                    f"The required committee username '{username}' is already in use. "
+                    "Resolve the existing account before creating this committee login."
+                )
+            if not username and appointment:
+                errors.append("A committee username could not be generated. Please contact the administrator.")
+            if not thrift_person:
+                errors.append("Select an active, approved Thrift member who has already been appointed to the committee.")
             if password1 != password2:
                 errors.append("The passwords do not match.")
             if not password1:
@@ -2756,56 +2869,133 @@ def thrift_committee_manage(request):
                     validate_password(password1)
                 except ValidationError as exc:
                     errors.extend(exc.messages)
+
             if errors:
                 for error in errors:
                     messages.error(request, error)
             else:
                 with transaction.atomic():
-                    appointment = ThriftCommitteeMember.objects.select_for_update().select_related("member").filter(
-                        member_id=selected_member.pk, member__status="ACTIVE", user__isnull=True, active=True,
+                    appointment = ThriftCommitteeMember.objects.select_for_update().select_related(
+                        "thrift_member", "thrift_member__association_member"
+                    ).filter(
+                        pk=appointment.pk,
+                        thrift_member__isnull=False,
+                        thrift_member__status="ACTIVE",
+                        user__isnull=True,
+                        active=True,
                     ).first()
-                    if not appointment or Member.objects.filter(pk=selected_member.pk).exclude(user__isnull=True).exists():
-                        messages.error(request, "This person no longer has an active committee appointment or already has a login.")
+                    if not appointment:
+                        messages.error(request, "This appointment is no longer active or a committee login has already been created.")
                         return redirect("thrift_committee_manage")
-                    new_user = User.objects.create_user(username=username, email=email,
-                        first_name=first_name, last_name=last_name, password=password1)
-                    selected_member.user = new_user
-                    selected_member.save(update_fields=["user"])
+
+                    new_user = User.objects.create_user(
+                        username=username, email=email, first_name=first_name,
+                        last_name=last_name, password=password1,
+                    )
+                    # A separate committee credential is created. The Thrift
+                    # member's existing Association login is not overwritten.
                     appointment.user = new_user
                     appointment.save(update_fields=["user"])
-                    team_obj = appointment
-                    AuditTrail.objects.create(actor=request.user, action="CREATE_THRIFT_LOGIN",
-                        model_name="ThriftCommitteeMember", object_id=str(team_obj.pk),
-                        description=f"Created committee login {username}.")
-                messages.success(request, f"Committee login created for {username}. Give the username and temporary password to the committee member securely. They should sign in through Member Login.")
+                    AuditTrail.objects.create(
+                        actor=request.user, action="CREATE_THRIFT_LOGIN",
+                        model_name="ThriftCommitteeMember", object_id=str(appointment.pk),
+                        description=f"Created committee login {username} for Thrift member {full_name}.",
+                    )
+                messages.success(request, f"Committee login created for {username}. The existing Association/Thrift member account has not been changed.")
             return redirect("thrift_committee_manage")
 
         if not is_association_admin:
             raise PermissionDenied("Only the Association Admin, Chairman or Secretary can appoint or change committee roles.")
-        member_id = request.POST.get("member_id", "").strip()
-        selected_member = get_object_or_404(Member.objects.select_related("user"), pk=member_id, status="ACTIVE")
-        role=request.POST.get("role","MEMBER")
-        if role not in ("CHAIRMAN","SECRETARY","MEMBER"): raise PermissionDenied
-        if role in ("CHAIRMAN","SECRETARY"):
-            ThriftCommitteeMember.objects.filter(role=role,active=True).exclude(member=selected_member).update(active=False)
-        obj,created=ThriftCommitteeMember.objects.update_or_create(
-            member=selected_member,
-            defaults={"user":selected_member.user, "role":role, "active":True},
+
+        thrift_member_id = request.POST.get("thrift_member_id", "").strip()
+        selected_thrift_member = get_object_or_404(
+            ThriftMember.objects.select_related("association_member"),
+            pk=thrift_member_id,
+            status="ACTIVE",
         )
-        appointed_name = selected_member.full_name
-        AuditTrail.objects.create(actor=request.user,action="APPOINT",model_name="ThriftCommitteeMember",object_id=str(obj.pk),description=f"Appointed {appointed_name} as {obj.get_role_display()}.")
-        messages.success(request,f"{appointed_name} appointed to the Thrift Management Team. A committee login can now be created for this person.")
+        role = request.POST.get("role", "MEMBER")
+        if role not in ("CHAIRMAN", "SECRETARY", "MEMBER"):
+            raise PermissionDenied("Invalid Thrift Committee role.")
+
+        if role in ("CHAIRMAN", "SECRETARY"):
+            # Retain the previous office-holder as an active committee member.
+            # Their appointment and any existing login remain intact.
+            ThriftCommitteeMember.objects.filter(role=role, active=True).exclude(
+                thrift_member=selected_thrift_member
+            ).update(role="MEMBER")
+
+        # Upgrade an older appointment attached to the Association Member
+        # where possible, rather than creating a duplicate appointment.
+        legacy_appointment = None
+        if selected_thrift_member.association_member_id:
+            legacy_appointment = ThriftCommitteeMember.objects.filter(
+                member_id=selected_thrift_member.association_member_id,
+                thrift_member__isnull=True,
+            ).first()
+
+        if legacy_appointment:
+            obj = legacy_appointment
+            obj.thrift_member = selected_thrift_member
+            obj.role = role
+            obj.active = True
+            obj.save(update_fields=["thrift_member", "role", "active"])
+            created = False
+        else:
+            obj, created = ThriftCommitteeMember.objects.update_or_create(
+                thrift_member=selected_thrift_member,
+                defaults={"role": role, "active": True},
+            )
+
+        appointed_name = selected_thrift_member.full_name
+        AuditTrail.objects.create(
+            actor=request.user, action="APPOINT",
+            model_name="ThriftCommitteeMember", object_id=str(obj.pk),
+            description=f"Appointed Thrift member {appointed_name} as {obj.get_role_display()}.",
+        )
+        messages.success(
+            request,
+            f"{appointed_name} (Thrift member) appointed as {obj.get_role_display()}. "
+            "This appointee will now appear in Create Thrift Committee Login.",
+        )
         return redirect("thrift_committee_manage")
-    return render(request,"portal/thrift_committee_manage.html",{
-        "team":ThriftCommitteeMember.objects.select_related("user","member").order_by("-active","role"),
-        "appointed_members":Member.objects.filter(
-            status="ACTIVE", user__isnull=True,
-            thrift_committee_appointment__active=True,
-            thrift_committee_appointment__user__isnull=True,
-        ).order_by("full_name"),
-        "members_with_users":Member.objects.filter(status="ACTIVE").order_by("full_name"),
-        "can_appoint":is_association_admin,
-        "can_create_committee_login":(is_team_member or is_association_admin),
+
+    import re
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    member_numbers = []
+    for existing in ThriftCommitteeMember.objects.filter(role="MEMBER", user__isnull=False).select_related("user"):
+        match = re.fullmatch(r"member(\d+)", existing.user.username, re.IGNORECASE)
+        if match:
+            member_numbers.append(int(match.group(1)))
+    member_account_count = sum(
+        1 for existing in ThriftCommitteeMember.objects.filter(
+            role="MEMBER", user__isnull=False
+        ).select_related("user")
+        if existing.user.username.casefold() not in {"chairman", "secretary"}
+    )
+    next_member_number = max(max(member_numbers, default=0), member_account_count) + 1
+    while User.objects.filter(username__iexact=f"member{next_member_number}").exists():
+        next_member_number += 1
+
+    return render(request, "portal/thrift_committee_manage.html", {
+        "team": ThriftCommitteeMember.objects.select_related(
+            "user", "member", "thrift_member", "thrift_member__association_member"
+        ).order_by("-active", "role"),
+        # Login creation is driven only by active appointments of approved
+        # Thrift registrations; Association-only members are never included.
+        "appointed_members": ThriftCommitteeMember.objects.filter(
+            active=True,
+            user__isnull=True,
+            thrift_member__isnull=False,
+            thrift_member__status="ACTIVE",
+        ).select_related("thrift_member", "thrift_member__association_member").order_by("thrift_member__full_name"),
+        "next_member_username": f"member{next_member_number}",
+        # Appointment selection is the approved Thrift register, not Member.
+        "thrift_members_for_appointment": ThriftMember.objects.filter(
+            status="ACTIVE"
+        ).select_related("association_member").order_by("full_name"),
+        "can_appoint": is_association_admin,
+        "can_create_committee_login": (is_team_member or is_association_admin),
     })
 
 
@@ -2923,6 +3113,9 @@ def thrift_report_download(request, report_type):
 @login_required
 def thrift_payment_submit(request):
     _ensure_thrift_finance_schema()
+    if not ThriftFinancialYear.objects.filter(status="OPEN").exists():
+        messages.error(request, "The thrift financial year is closed. Please wait until the Chairman or Secretary opens the new financial year before making contributions.")
+        return redirect("dashboard")
     member=ThriftMember.objects.filter(Q(association_member__user=request.user)|Q(portal_user=request.user),status="ACTIVE").first()
     if not member:
         messages.error(request,"You must first register for and receive approval for Thrift membership before making a thrift contribution.")
@@ -2984,6 +3177,9 @@ def thrift_payment_submit(request):
 @login_required
 def thrift_loan_repay(request, loan_id):
     _ensure_thrift_finance_schema()
+    if not ThriftFinancialYear.objects.filter(status="OPEN").exists():
+        messages.error(request, "The thrift financial year is closed. The Chairman or Secretary must open the new financial year before loan repayments can be recorded.")
+        return redirect("dashboard")
     loan=get_object_or_404(ThriftLoan.objects.select_related("member","member__association_member"),pk=loan_id,status="ACTIVE")
     member=Member.objects.filter(user=request.user,status="ACTIVE").first()
     if not member:

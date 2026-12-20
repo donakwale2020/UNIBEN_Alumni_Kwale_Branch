@@ -1,12 +1,24 @@
 {% extends 'portal/base.html' %}{% block content %}
 <section class="page-hero"><div class="container py-4"><h1>{% if thrift_member and thrift_member.status == 'ACTIVE' %}Update Proposed Contribution{% else %}Thrift Registration{% endif %}</h1><p>Thrift Scheme contributions are managed separately from Association dues and levies.</p></div></section>
-<div class="container py-5">{% if thrift_member and thrift_member.status == 'ACTIVE' %}<p class="mb-3"><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}">Make Thrift Contribution</a></p>{% endif %}<div class="content-card"><form method="post">{% csrf_token %}
-<div class="row g-3">
-{% if not thrift_member or thrift_member.status != 'ACTIVE' %}<div class="col-md-6"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required value="{{member.full_name|default:''}}"></div>
+<div class="container py-5">
+{% if thrift_member and thrift_member.status == 'ACTIVE' %}
+<p class="mb-3"><a class="btn btn-outline-purple" href="{% url 'thrift_payment_submit' %}">Make Thrift Contribution</a></p>
+<div class="content-card mb-4"><h3>Update Registered Details</h3><p class="text-muted">You may update your phone number and bank account information at any time. This does not change your contribution or alter previous payment records.</p><form method="post" class="row g-3">{% csrf_token %}<input type="hidden" name="action" value="update_details">
+<div class="col-md-6"><label class="form-label">Phone Number</label><input class="form-control" name="phone" required value="{{thrift_member.phone}}"></div>
+<div class="col-md-6"><label class="form-label">Bank</label><input class="form-control" name="bank_name" required value="{{thrift_member.bank_name}}"></div>
+<div class="col-md-6"><label class="form-label">Account Name</label><input class="form-control" name="account_name" required value="{{thrift_member.account_name}}"></div>
+<div class="col-md-6"><label class="form-label">Account Number</label><input class="form-control" name="account_number" required maxlength="30" value="{{thrift_member.account_number}}"></div>
+<div class="col-12"><button class="btn btn-gold">Update Registered Details</button></div></form></div>
+<div class="content-card"><h3>Update Proposed Contribution</h3><form method="post" class="row g-3">{% csrf_token %}
+<div class="col-md-6"><label class="form-label">Proposed Monthly Contribution (₦)</label><input class="form-control" type="number" name="proposed_monthly_amount" min="1" step="0.01" value="{{thrift_member.monthly_amount|default:thrift_member.proposed_monthly_amount}}" required></div>
+<div class="col-12"><p class="text-muted">The contribution-change cut-off month remains {{ contribution_cutoff_name }}. This restriction applies only to proposed contribution changes, not to updating bank or contact details. Your approved contribution remains effective until a change is approved by the Committee.</p><button class="btn btn-gold">Submit Proposed Contribution Change</button></div></form></div>
+{% else %}
+<div class="content-card"><form method="post">{% csrf_token %}<div class="row g-3">
+<div class="col-md-6"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required value="{{member.full_name|default:''}}"></div>
 <div class="col-md-6"><label class="form-label">Phone Number</label><input class="form-control" name="phone" required value="{{member.phone|default:''}}"></div>
 <div class="col-md-6"><label class="form-label">Bank</label><input class="form-control" name="bank_name" required></div>
 <div class="col-md-6"><label class="form-label">Account Name</label><input class="form-control" name="account_name" value="{{ account_name|default:'' }}" required></div>
-<div class="col-md-6"><label class="form-label">Account Number</label><input class="form-control" name="account_number" required maxlength="30"></div>{% endif %}
-<div class="col-md-6"><label class="form-label">Proposed Monthly Contribution (₦)</label><input class="form-control" type="number" name="proposed_monthly_amount" min="1" step="0.01" value="{% if thrift_member and thrift_member.status == 'ACTIVE' %}{{thrift_member.monthly_amount|default:thrift_member.proposed_monthly_amount}}{% endif %}" required></div>
-</div>{% if thrift_member and thrift_member.status == 'ACTIVE' %}<p class="text-muted mt-3">You may change your proposed contribution up to and including {{ contribution_cutoff_name }}. After that month, the system will block changes until the next contribution-change window. Your current approved amount remains effective until the Committee approves your request.</p>{% else %}<p class="text-muted mt-3">The proposed payment must be an exact multiple of the current fixed share amount. An authorised Thrift Committee member or Admin must approve every new registration before it takes effect.</p>{% endif %}
-<button class="btn btn-gold mt-2">{% if thrift_member and thrift_member.status == 'ACTIVE' %}Submit Proposed Contribution Change{% else %}Submit Thrift Registration{% endif %}</button></form></div></div>{% endblock %}
+<div class="col-md-6"><label class="form-label">Account Number</label><input class="form-control" name="account_number" required maxlength="30"></div>
+<div class="col-md-6"><label class="form-label">Proposed Monthly Contribution (₦)</label><input class="form-control" type="number" name="proposed_monthly_amount" min="1" step="0.01" required></div>
+</div><p class="text-muted mt-3">The proposed payment must be an exact multiple of the current fixed share amount. An authorised Thrift Committee member or Admin must approve every new registration before it takes effect.</p><button class="btn btn-gold mt-2">Submit Thrift Registration</button></form></div>
+{% endif %}</div>{% endblock %}
