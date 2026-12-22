@@ -1,7 +1,7 @@
 {% extends "portal/base.html" %}
 {% block title %}Collection Bank Accounts{% endblock %}
 {% block content %}
-<section class="page-hero"><div class="container py-4"><h1 class="h2">Collection Bank Account Management</h1><p class="mb-0">Maintain the bank accounts used for Association and Thrift collections.</p></div></section>
+<section class="page-hero"><div class="container py-4"><h1 class="h2">Collection Bank Account Management</h1><p class="mb-0">Maintain multiple bank accounts used for Association and Thrift collections. Providus, Zenith and other banks can be registered as needed.</p></div></section>
 <div class="container py-4">
 <div class="d-flex flex-wrap gap-2 mb-3">
 {% if can_manage_association %}<a class="btn {% if scope == 'ASSOCIATION' %}btn-gold{% else %}btn-outline-purple{% endif %}" href="?scope=ASSOCIATION">Association Accounts</a>{% endif %}

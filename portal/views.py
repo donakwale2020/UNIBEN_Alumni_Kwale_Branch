@@ -38,6 +38,24 @@ def _audit_event(actor, action, model_name, object_id="", description=""):
 
 _PAYMENT_SCHEMA_READY = False
 _COLLECTION_BANK_SCHEMA_READY = False
+_BANK_ALERT_SCHEMA_READY = False
+
+def _bank_payment_authorised(user):
+    if not user.is_authenticated:
+        return False
+    groups = {" ".join(n.lower().replace("_", " ").replace("-", " ").split()) for n in user.groups.values_list("name", flat=True)}
+    return bool(user.is_superuser or user.has_perm("portal.change_payment") or _is_system_admin(user) or
+                groups.intersection({"treasurer", "financial secretary", "admin", "chairman"}))
+
+def _ensure_bank_alert_schema():
+    global _BANK_ALERT_SCHEMA_READY
+    if _BANK_ALERT_SCHEMA_READY: return
+    from django.db import connection
+    model = BankAlertVerification
+    with connection.cursor() as cursor: tables = set(connection.introspection.table_names(cursor))
+    if model._meta.db_table not in tables:
+        with connection.schema_editor() as editor: editor.create_model(model)
+    _BANK_ALERT_SCHEMA_READY = True
 def _ensure_collection_bank_schema():
     global _COLLECTION_BANK_SCHEMA_READY
     if _COLLECTION_BANK_SCHEMA_READY: return
@@ -112,7 +130,7 @@ def manage_collection_bank_accounts(request):
         allowed_categories = {k for k, label in CollectionBankAccount.CATEGORY_CHOICES if
             (scope == "ASSOCIATION" and k in ("DUES", "LEVY", "ASSOCIATION_OTHER")) or
             (scope == "THRIFT" and k in ("THRIFT_CONTRIBUTION", "LOAN_REPAYMENT", "LOAN_ADMIN_FEE"))}
-        bank_name = request.POST.get("bank_name", "").strip()
+        bank_name = request.POST.get("bank_name", "").strip() or "Unspecified Bank"
         account_name = request.POST.get("account_name", "").strip()
         account_number = request.POST.get("account_number", "").strip()
         if category not in allowed_categories or not bank_name or not account_name or not account_number:
@@ -1547,7 +1565,8 @@ def export_financial_statement(request):
 
 @login_required
 def bank_reconciliation(request):
-    if not _treasurer_required(request.user):
+    _ensure_bank_alert_schema()
+    if not _bank_payment_authorised(request.user):
         raise PermissionDenied("You are not authorised to access bank reconciliation.")
     statements = BankStatementImport.objects.all()[:30]
     statement_id = request.GET.get("statement")
@@ -1559,17 +1578,26 @@ def bank_reconciliation(request):
         unmatched=Sum("credit", filter=Q(status="UNMATCHED")),
     ) if selected else {"credit": Decimal("0.00"), "debit": Decimal("0.00"), "matched": Decimal("0.00"), "unmatched": Decimal("0.00")}
     # Only successful/manual receipts are candidates; exact reference and amount are shown first.
-    candidate_payments = Payment.objects.filter(status__in=["SUCCESS", "MANUAL"]).select_related("member").order_by("-created_at")[:300]
+    # Include submitted bank transfers: these are the claims that need matching.
+    # Successful/manual records remain visible for historical reconciliation.
+    candidate_payments = Payment.objects.filter(
+        Q(status__in=["SUCCESS", "MANUAL"]) | Q(status="REVIEW", payment_method="BANK")
+    ).select_related("member").order_by("-created_at")[:500]
+    pending_bank_payments = Payment.objects.filter(
+        payment_method="BANK", status="REVIEW"
+    ).select_related("member").order_by("submitted_at", "created_at")[:200]
     return render(request, "portal/bank_reconciliation.html", {"statements": statements, "selected": selected,
-                   "lines": lines, "candidate_payments": candidate_payments, "line_totals": line_totals})
+                   "lines": lines, "candidate_payments": candidate_payments,
+                   "pending_bank_payments": pending_bank_payments, "line_totals": line_totals,
+                   "recent_bank_alerts": BankAlertVerification.objects.select_related("payment", "payment__member", "verified_by")[:100]})
 
 @login_required
 @require_POST
 def upload_bank_statement(request):
-    if not _treasurer_required(request.user) or not (request.user.is_superuser or request.user.has_perm("portal.add_bankstatementimport")):
+    if not _bank_payment_authorised(request.user):
         raise PermissionDenied("You are not authorised to upload bank statements.")
     upload = request.FILES.get("statement_file")
-    bank_name = request.POST.get("bank_name", "").strip()
+    bank_name = request.POST.get("bank_name", "").strip() or "Unspecified Bank"
     period_start = request.POST.get("period_start")
     period_end = request.POST.get("period_end")
     if not upload or not upload.name.lower().endswith(".csv") or not bank_name or not period_start or not period_end:
@@ -1583,13 +1611,13 @@ def upload_bank_statement(request):
         if not reader.fieldnames:
             raise ValueError("The CSV has no header row.")
         fields = {x.strip().lower(): x for x in reader.fieldnames}
-        date_key = next((fields[k] for k in ("date", "transaction_date", "transaction date") if k in fields), None)
-        credit_key = next((fields[k] for k in ("credit", "deposit", "paid in", "money in") if k in fields), None)
-        debit_key = next((fields[k] for k in ("debit", "withdrawal", "paid out", "money out") if k in fields), None)
+        date_key = next((fields[k] for k in ("date", "transaction_date", "transaction date", "transaction date/time", "value date") if k in fields), None)
+        credit_key = next((fields[k] for k in ("credit", "deposit", "paid in", "money in", "credit amount", "amount credited") if k in fields), None)
+        debit_key = next((fields[k] for k in ("debit", "withdrawal", "paid out", "money out", "debit amount", "amount debited") if k in fields), None)
         if not date_key or not credit_key:
             raise ValueError("CSV must contain Date and Credit columns. Debit, Description and Reference are optional.")
-        desc_key = next((fields[k] for k in ("description", "narration", "details") if k in fields), None)
-        ref_key = next((fields[k] for k in ("reference", "transaction reference", "transaction_id", "ref") if k in fields), None)
+        desc_key = next((fields[k] for k in ("description", "narration", "details", "transaction details", "remarks") if k in fields), None)
+        ref_key = next((fields[k] for k in ("reference", "transaction reference", "transaction_id", "transaction id", "transaction reference number", "ref") if k in fields), None)
         from datetime import datetime
         from django.utils.dateparse import parse_date
         from django.db import transaction as db_transaction
@@ -1614,9 +1642,25 @@ def upload_bank_statement(request):
                 line = BankStatementLine.objects.create(statement=statement, transaction_date=parsed, description=desc,
                     reference=ref, credit=credit, debit=debit)
                 if credit > 0 and ref:
-                    exact = Payment.objects.filter(reference=ref, amount=credit, status__in=["SUCCESS", "MANUAL"]).first()
+                    # A bank-statement reference can be matched to the reference
+                    # supplied by the member. Only exact reference + amount matches
+                    # are posted automatically; all other credits remain for review.
+                    exact = Payment.objects.filter(
+                        Q(gateway_response__iexact=ref) | Q(reference__iexact=ref),
+                        amount=credit, payment_method="BANK", status="REVIEW"
+                    ).first()
                     if exact and not BankStatementLine.objects.filter(matched_payment=exact).exists():
-                        line.matched_payment = exact; line.status = "MATCHED"; line.reconciled_by = request.user; line.reconciled_at = timezone.now(); line.save()
+                        line.matched_payment = exact
+                        line.status = "MATCHED"
+                        line.reconciled_by = request.user
+                        line.reconciled_at = timezone.now()
+                        line.save()
+                        exact.status = "MANUAL"
+                        exact.paid_at = timezone.now()
+                        exact.payment_date = parsed
+                        exact.save(update_fields=["status", "paid_at", "payment_date"])
+                        AuditTrail.objects.create(actor=request.user, action="AUTO_MATCH", model_name="Payment",
+                            object_id=str(exact.pk), description=f"{bank_name} statement matched payment {exact.reference} for NGN {exact.amount}")
                 count += 1
             statement.imported_rows = count; statement.save(update_fields=["imported_rows"])
         AuditTrail.objects.create(actor=request.user, action="IMPORT", model_name="BankStatementImport", object_id=str(statement.pk), description=f"Imported {count} bank statement rows from {bank_name}")
@@ -1628,33 +1672,49 @@ def upload_bank_statement(request):
 @login_required
 @require_POST
 def match_bank_statement_line(request, line_id):
-    if not (request.user.is_superuser or request.user.has_perm("portal.change_bankstatementline")):
-        raise PermissionDenied("Only the Treasurer or an authorised reconciler can match statement lines.")
+    if not _bank_payment_authorised(request.user):
+        raise PermissionDenied("Only the Treasurer, Financial Secretary, Admin or Chairman may match statement lines.")
     line = get_object_or_404(BankStatementLine, pk=line_id)
     payment_id = request.POST.get("payment_id")
-    payment = get_object_or_404(Payment, pk=payment_id, status__in=["SUCCESS", "MANUAL"])
+    payment = get_object_or_404(Payment.objects.filter(Q(status__in=["SUCCESS", "MANUAL"]) | Q(status="REVIEW", payment_method="BANK")), pk=payment_id)
     if line.credit <= 0 or line.credit != payment.amount:
         messages.error(request, "The bank credit and payment amount must match exactly before reconciliation.")
     elif BankStatementLine.objects.filter(matched_payment=payment).exclude(pk=line.pk).exists():
         messages.error(request, "This payment has already been reconciled to another bank statement line.")
     else:
-        line.matched_payment = payment; line.status = "MATCHED"; line.reconciled_by = request.user
-        line.reconciled_at = timezone.now(); line.save()
-        AuditTrail.objects.create(actor=request.user, action="RECONCILE", model_name="BankStatementLine", object_id=str(line.pk), description=f"Reconciled bank line to payment {payment.reference}; amount {payment.amount}")
+        from django.db import transaction as db_transaction
+        with db_transaction.atomic():
+            line.matched_payment = payment; line.status = "MATCHED"; line.reconciled_by = request.user
+            line.reconciled_at = timezone.now(); line.save()
+            if payment.status == "REVIEW":
+                payment.status = "MANUAL"
+                payment.paid_at = timezone.now()
+                payment.payment_date = line.transaction_date
+                payment.save(update_fields=["status", "paid_at", "payment_date"])
+            AuditTrail.objects.create(actor=request.user, action="RECONCILE", model_name="BankStatementLine", object_id=str(line.pk), description=f"Reconciled bank line to payment {payment.reference}; amount {payment.amount}")
         messages.success(request, "Bank transaction successfully reconciled.")
     return redirect(f"/finance/reconciliation/?statement={line.statement_id}")
 
 @login_required
 @require_POST
 def unmatch_bank_statement_line(request, line_id):
-    if not (request.user.is_superuser or request.user.has_perm("portal.change_bankstatementline")):
-        raise PermissionDenied("Only the Treasurer or an authorised reconciler can reverse a match.")
+    if not _bank_payment_authorised(request.user):
+        raise PermissionDenied("Only the Treasurer, Financial Secretary, Admin or Chairman may reverse a match.")
     line = get_object_or_404(BankStatementLine, pk=line_id)
-    previous_reference = line.matched_payment.reference if line.matched_payment_id else ""
+    previous_payment = line.matched_payment if line.matched_payment_id else None
+    previous_reference = previous_payment.reference if previous_payment else ""
     if line.status == "MATCHED":
-        line.matched_payment = None; line.status = "UNMATCHED"; line.reconciled_by = request.user
-        line.reconciled_at = timezone.now(); line.save()
-        AuditTrail.objects.create(actor=request.user, action="UNMATCH", model_name="BankStatementLine", object_id=str(line.pk), description=f"Reversed reconciliation of bank line from payment {previous_reference}")
+        from django.db import transaction as db_transaction
+        with db_transaction.atomic():
+            line.matched_payment = None; line.status = "UNMATCHED"; line.reconciled_by = request.user
+            line.reconciled_at = timezone.now(); line.save()
+            # If this match was what confirmed a member bank-transfer claim,
+            # restore it to review so a mistaken match cannot leave it paid.
+            if previous_payment and previous_payment.payment_method == "BANK" and previous_payment.channel == "BANK_TRANSFER":
+                previous_payment.status = "REVIEW"
+                previous_payment.paid_at = None
+                previous_payment.save(update_fields=["status", "paid_at"])
+            AuditTrail.objects.create(actor=request.user, action="UNMATCH", model_name="BankStatementLine", object_id=str(line.pk), description=f"Reversed reconciliation of bank line from payment {previous_reference}")
         messages.success(request, "Reconciliation reversed. The statement line is unmatched again.")
     return redirect(f"/finance/reconciliation/?statement={line.statement_id}")
 
@@ -2028,28 +2088,65 @@ def record_cash_payment(request):
 @require_POST
 def review_bank_payment(request, payment_id):
     _ensure_payment_schema()
-    if not (_is_system_admin(request.user) or request.user.groups.filter(name__in=["Treasurer", "Financial Secretary"]).exists()):
-        raise PermissionDenied("Only the Treasurer or Financial Secretary may approve or reject Association bank/transfer submissions.")
+    _ensure_bank_alert_schema()
+    if not _bank_payment_authorised(request.user):
+        raise PermissionDenied("Only the Treasurer, Financial Secretary, Admin or Chairman may approve or reject Association bank/transfer submissions.")
     payment = get_object_or_404(Payment, pk=payment_id, payment_method="BANK", status="REVIEW")
     decision = request.POST.get("decision")
     if decision == "approve":
-        payment.status = "MANUAL"
-        if payment.payment_date:
-            payment.paid_at = timezone.make_aware(timezone.datetime.combine(payment.payment_date, timezone.datetime.min.time()))
+        # A pasted bank alert is an alternative evidence source when a statement is unavailable.
+        # It is recorded with the officer's identity; it is never treated as self-verifying.
+        alert_text = request.POST.get("verified_alert_text", "").strip()
+        alert_amount_raw = request.POST.get("verified_alert_amount", "").replace(",", "").replace("₦", "").strip()
+        bank_name = request.POST.get("verified_bank_name", "").strip()
+        if alert_text:
+            try:
+                alert_amount = Decimal(alert_amount_raw)
+                if alert_amount != payment.amount:
+                    raise ValueError("Alert amount must equal the member's submitted payment amount.")
+                if not bank_name:
+                    raise ValueError("Select or enter the bank that received the transfer.")
+                from django.utils.dateparse import parse_date
+                alert_date = parse_date(request.POST.get("verified_alert_date", ""))
+                with transaction.atomic():
+                    BankAlertVerification.objects.update_or_create(payment=payment, defaults={
+                        "bank_name": bank_name,
+                        "account_label": request.POST.get("verified_account_label", "").strip(),
+                        "transaction_date": alert_date,
+                        "amount": alert_amount,
+                        "sender_name": request.POST.get("verified_sender_name", "").strip(),
+                        "transaction_reference": request.POST.get("verified_transaction_reference", "").strip(),
+                        "narration": request.POST.get("verified_narration", "").strip(),
+                        "pasted_alert": alert_text,
+                        "verified_by": request.user,
+                        "verified_at": timezone.now(),
+                        "notes": request.POST.get("verification_notes", "").strip(),
+                    })
+                    payment.status = "MANUAL"
+                    payment.payment_date = alert_date or payment.payment_date
+                    payment.paid_at = timezone.now()
+                    payment.save(update_fields=["status", "payment_date", "paid_at"])
+                    AuditTrail.objects.create(actor=request.user, action="BANK_ALERT_VERIFY", model_name="Payment", object_id=str(payment.pk), description=f"Verified {bank_name} alert for payment {payment.reference}; amount NGN {payment.amount}.")
+            except (ValueError, ArithmeticError) as exc:
+                messages.error(request, f"Bank alert was not accepted: {exc}")
+                return redirect("bank_reconciliation")
         else:
-            payment.paid_at = timezone.now()
-        payment.save(update_fields=["status","paid_at"])
-        messages.success(request, "Bank payment approved and included in financial reports.")
+            payment.status = "MANUAL"
+            if payment.payment_date:
+                payment.paid_at = timezone.make_aware(timezone.datetime.combine(payment.payment_date, timezone.datetime.min.time()))
+            else:
+                payment.paid_at = timezone.now()
+            payment.save(update_fields=["status", "paid_at"])
+            AuditTrail.objects.create(actor=request.user, action="REVIEW", model_name="Payment", object_id=str(payment.pk), description=f"Bank payment manually verified without pasted alert: {payment.reference}")
+        messages.success(request, "Bank payment verified and posted to the member's financial records.")
     elif decision == "reject":
         payment.status = "FAILED"
         payment.save(update_fields=["status"])
+        AuditTrail.objects.create(actor=request.user, action="REVIEW", model_name="Payment", object_id=str(payment.pk), description=f"Bank payment rejected: {payment.reference}")
         messages.warning(request, "Bank payment submission rejected; it is excluded from financial reports.")
     else:
         messages.error(request, "Invalid review decision.")
-    AuditTrail.objects.create(actor=request.user, action="REVIEW", model_name="Payment",
-        object_id=str(payment.pk), description=f"Bank payment {decision}d: {payment.reference}")
-    return redirect("finance_reports")
-
+    return redirect("bank_reconciliation")
 
 
 

@@ -36,7 +36,7 @@
         {{ form.evidence }}{{ form.evidence.errors }}
         <div class="form-text">Accepted formats: JPG, PNG or PDF. You may upload a clear photograph or PDF receipt.</div>
       </div>
-      <div class="mt-4"><label class="form-label" for="{{ form.transaction_message.id_for_label }}">Bank alert / transaction message</label>{{ form.transaction_message }}{{ form.transaction_message.errors }}<div class="form-text">You may copy and paste the SMS or transaction notification received from your bank.</div></div>
+      <div class="mt-4"><label class="form-label" for="{{ form.transaction_message.id_for_label }}">Bank alert / transaction message</label>{{ form.transaction_message }}{{ form.transaction_message.errors }}<div class="form-text">For Providus Bank transfers, paste the complete SMS/transaction notification exactly as received. Enter the bank-generated transfer reference above where available. The alert and teller are supporting evidence; the Treasurer/Financial Secretary will verify them against the Providus statement before the payment is posted.</div></div>
       <div class="approval-note mt-4"><strong>Verification notice</strong><p class="mb-0 mt-1">Your submission will remain pending until an authorised branch officer verifies and approves it. It will not be treated as a confirmed payment before approval.</p></div>
       <div class="form-actions mt-4"><button type="submit" class="btn btn-gold btn-lg">Submit Payment for Verification</button><a class="btn btn-outline-secondary btn-lg" href="{% url 'my_finances' %}">Cancel</a></div>
     </form>

@@ -332,6 +332,26 @@ class BankStatementLine(models.Model):
         ordering = ["transaction_date", "id"]
     def __str__(self): return f"{self.transaction_date} | {self.reference or self.description} | {self.credit}"
 
+class BankAlertVerification(models.Model):
+    """Officer-recorded bank alert used when a statement is not yet available."""
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="bank_alert_verification")
+    bank_name = models.CharField(max_length=140)
+    account_label = models.CharField(max_length=180, blank=True)
+    transaction_date = models.DateField(null=True, blank=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    sender_name = models.CharField(max_length=180, blank=True)
+    transaction_reference = models.CharField(max_length=140, blank=True)
+    narration = models.TextField(blank=True)
+    pasted_alert = models.TextField()
+    verified_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    verified_at = models.DateTimeField(default=timezone.now)
+    notes = models.TextField(blank=True)
+    class Meta:
+        ordering = ["-verified_at"]
+    def __str__(self):
+        return f"{self.bank_name} alert for {self.payment.reference}"
+
+
 class MemberDiaryNote(models.Model):
     member = models.ForeignKey(Member, on_delete=models.CASCADE, related_name="private_diary")
     entry_date = models.DateField(default=timezone.localdate)
