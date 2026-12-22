@@ -8,6 +8,9 @@ admin.site.site_title = "Kwale Branch Portal"
 admin.site.index_title = "Branch Management"
 
 class AuditAdminMixin:
+    class Media:
+        js = ("portal/js/image_camera_upload.js",)
+
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         AuditTrail.objects.create(actor=request.user, action="UPDATE" if change else "CREATE", model_name=obj.__class__.__name__, object_id=str(obj.pk), description=f"{obj}")

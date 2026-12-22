@@ -108,4 +108,88 @@
 <footer class="footer mt-5"><div class="container py-4"><div class="row g-4"><div class="col-md-5"><h5>UNIBEN Alumni Association</h5><p>Kwale Branch — connecting alumni, creating opportunities and serving our community.</p></div>
 <div class="col-md-3"><h6>Explore</h6><a href="{% url 'about' %}">About us</a><a href="{% url 'members' %}">Member directory</a>{% if not user.is_authenticated or not user.member or user.member.status != "ACTIVE" %}<a href="{% url 'member_register' %}">Member Registration</a>{% endif %}<a href="{% url 'downloads' %}">Downloads</a><a href="{% url 'election_list' %}">E-Voting</a></div>
 <div class="col-md-4"><h6>Connect</h6>{% if site_config %}{% if site_config.whatsapp_url %}<a href="{{site_config.whatsapp_url}}" target="_blank">WhatsApp community</a>{% endif %}{% if site_config.facebook_url %}<a href="{{site_config.facebook_url}}" target="_blank" rel="noopener">Facebook</a>{% endif %}{% if site_config.instagram_url %}<a href="{{site_config.instagram_url}}" target="_blank" rel="noopener">Instagram</a>{% endif %}{% if site_config.x_url %}<a href="{{site_config.x_url}}" target="_blank" rel="noopener">X</a>{% endif %}{% if site_config.linkedin_url %}<a href="{{site_config.linkedin_url}}" target="_blank" rel="noopener">LinkedIn</a>{% endif %}{% if site_config.youtube_url %}<a href="{{site_config.youtube_url}}" target="_blank" rel="noopener">YouTube</a>{% endif %}{% if site_config.tiktok_url %}<a href="{{site_config.tiktok_url}}" target="_blank" rel="noopener">TikTok</a>{% endif %}<a href="{{site_config.worldwide_url}}" target="_blank" rel="noopener">UNIBEN Alumni Worldwide ↗</a>{% endif %}</div></div><hr><small>© {% now "Y" %} UNIBEN Alumni Association, Kwale Branch. All rights reserved.</small></div></footer>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>{% block extra_js %}{% endblock %}</body></html>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+/* Universal photo upload helper: the visible file field remains the existing-file chooser;
+   the camera action captures a new image and places it into that same form field. */
+(function () {
+  function isImageInput(input) {
+    const accept = (input.getAttribute("accept") || "").toLowerCase();
+    return accept.includes("image/") || /\.(png|jpe?g|gif|webp|bmp)(,|$)/i.test(accept);
+  }
+  function setupPhotoInputs() {
+    document.querySelectorAll('input[type="file"]').forEach(function (input) {
+      if (!isImageInput(input) || input.dataset.photoCameraReady === "1") return;
+      input.dataset.photoCameraReady = "1";
+      input.setAttribute("accept", input.getAttribute("accept") || "image/*");
+      const wrapper = document.createElement("div");
+      wrapper.className = "photo-upload-actions d-flex flex-wrap align-items-center gap-2 mt-2";
+      const cameraButton = document.createElement("button");
+      cameraButton.type = "button";
+      cameraButton.className = "btn btn-outline-primary btn-sm";
+      cameraButton.innerHTML = "&#128247; Take photo with camera";
+      const hint = document.createElement("small");
+      hint.className = "text-muted";
+      hint.textContent = "Use the file field above to choose an existing photo, or take a new photo.";
+      input.insertAdjacentElement("afterend", wrapper);
+      wrapper.appendChild(cameraButton);
+      wrapper.appendChild(hint);
+      cameraButton.addEventListener("click", async function () {
+        const originalText = cameraButton.textContent;
+        cameraButton.disabled = true;
+        cameraButton.textContent = "Opening camera…";
+        let stream = null;
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("Camera access is not supported by this browser.");
+          }
+          stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "environment"}, audio: false});
+          const modal = document.createElement("div");
+          modal.className = "photo-camera-overlay";
+          modal.innerHTML = '<div class="photo-camera-panel" role="dialog" aria-modal="true" aria-label="Take a photo"><video autoplay playsinline></video><div class="d-flex gap-2 justify-content-center mt-3"><button type="button" class="btn btn-primary photo-capture">Capture photo</button><button type="button" class="btn btn-secondary photo-cancel">Cancel</button></div></div>';
+          document.body.appendChild(modal);
+          const video = modal.querySelector("video");
+          video.srcObject = stream;
+          await video.play();
+          const stop = function () {
+            stream.getTracks().forEach(track => track.stop());
+            modal.remove();
+          };
+          modal.querySelector(".photo-cancel").addEventListener("click", stop);
+          modal.querySelector(".photo-capture").addEventListener("click", function () {
+            const canvas = document.createElement("canvas");
+            canvas.width = video.videoWidth || 1280;
+            canvas.height = video.videoHeight || 720;
+            canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(function (blob) {
+              if (!blob) { alert("Could not capture the photo. Please try again."); return; }
+              const file = new File([blob], "camera-photo-" + Date.now() + ".jpg", {type: "image/jpeg"});
+              const transfer = new DataTransfer();
+              transfer.items.add(file);
+              input.files = transfer.files;
+              input.dispatchEvent(new Event("change", {bubbles: true}));
+              stop();
+            }, "image/jpeg", 0.92);
+          });
+        } catch (error) {
+          if (stream) stream.getTracks().forEach(track => track.stop());
+          alert("Unable to open the camera. Check browser camera permission and try again, or choose an existing photo using the file field. " + (error.message || ""));
+        } finally {
+          cameraButton.disabled = false;
+          cameraButton.textContent = originalText;
+        }
+      });
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupPhotoInputs);
+  else setupPhotoInputs();
+  new MutationObserver(setupPhotoInputs).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>
+<style>
+.photo-camera-overlay{position:fixed;inset:0;z-index:20000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px}
+.photo-camera-panel{width:min(720px,100%);background:#fff;border-radius:12px;padding:14px}
+.photo-camera-panel video{display:block;width:100%;max-height:70vh;background:#111;border-radius:8px;object-fit:contain}
+.photo-upload-actions{margin-bottom:8px}
+</style>
+{% block extra_js %}{% endblock %}</body></html>

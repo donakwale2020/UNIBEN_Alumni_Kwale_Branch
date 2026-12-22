@@ -86,6 +86,10 @@ class MediaUploadForm(forms.ModelForm):
     class Meta:
         model = MediaItem
         fields = ["title","description","media_type","image","video","external_video_url","published"]
+        widgets = {
+            "image": forms.ClearableFileInput(attrs={"accept": "image/*", "class": "form-control"}),
+            "video": forms.ClearableFileInput(attrs={"accept": "video/*", "class": "form-control"}),
+        }
 
 class MemberDiaryForm(forms.ModelForm):
     class Meta:
