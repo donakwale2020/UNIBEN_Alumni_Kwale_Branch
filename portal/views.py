@@ -1267,6 +1267,8 @@ def dashboard(request):
         "member": member,
         "is_member_admin": is_member_admin,
         "can_manage_executive_register": _can_manage_executive_register(request.user),
+        "dashboard_executives": Executive.objects.filter(active=True).order_by("display_order", "name"),
+        "can_review_membership": _is_membership_approver(request.user),
         "financial_year": financial_year,
         "personal_dues_paid": personal_dues_paid,
         "personal_dues_opening": personal_dues_opening,

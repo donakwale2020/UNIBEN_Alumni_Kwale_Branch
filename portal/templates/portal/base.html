@@ -143,14 +143,22 @@
           if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             throw new Error("Camera access is not supported by this browser.");
           }
-          stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "environment"}, audio: false});
           const modal = document.createElement("div");
           modal.className = "photo-camera-overlay";
-          modal.innerHTML = '<div class="photo-camera-panel" role="dialog" aria-modal="true" aria-label="Take a photo"><video autoplay playsinline></video><div class="d-flex gap-2 justify-content-center mt-3"><button type="button" class="btn btn-primary photo-capture">Capture photo</button><button type="button" class="btn btn-secondary photo-cancel">Cancel</button></div></div>';
+          modal.innerHTML = '<div class="photo-camera-panel" role="dialog" aria-modal="true" aria-label="Take a photo"><label class="form-label d-block text-start" for="photo-camera-facing">Camera</label><select id="photo-camera-facing" class="form-select mb-3"><option value="user" selected>Front camera (default)</option><option value="environment">Back camera</option></select><video autoplay playsinline></video><div class="d-flex gap-2 justify-content-center mt-3"><button type="button" class="btn btn-primary photo-capture">Capture photo</button><button type="button" class="btn btn-secondary photo-cancel">Cancel</button></div></div>';
           document.body.appendChild(modal);
           const video = modal.querySelector("video");
-          video.srcObject = stream;
-          await video.play();
+          const facing = modal.querySelector("#photo-camera-facing");
+          const openSelectedCamera = async function () {
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: facing.value}}, audio: false});
+            video.srcObject = stream;
+            await video.play();
+          };
+          await openSelectedCamera();
+          facing.addEventListener("change", function () {
+            openSelectedCamera().catch(function (error) { alert("Unable to switch camera. " + (error.message || "")); });
+          });
           const stop = function () {
             stream.getTracks().forEach(track => track.stop());
             modal.remove();

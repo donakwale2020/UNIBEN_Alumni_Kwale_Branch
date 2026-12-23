@@ -260,3 +260,21 @@ table{vertical-align:middle}
 @keyframes exco-scroll-left{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media(prefers-reduced-motion:reduce){.exco-track{animation:none}.exco-marquee{overflow-x:auto}.exco-group[aria-hidden="true"]{display:none}}
 @media(max-width:575.98px){.exco-member{flex-basis:185px;width:185px}.exco-chairman{width:min(100%,240px)}.exco-chairman img,.exco-member img{height:165px}}
+
+
+/* Dashboard, approval and directory display refinement */
+.approval-overview,.exco-dashboard{border:1px solid rgba(83,53,126,.14);border-radius:16px;box-shadow:0 8px 24px rgba(25,20,35,.06);}
+.approval-overview{border-left:5px solid #d6a52d;}
+.dashboard-exco-card{overflow:hidden;border:1px solid #e8e3ee;border-radius:14px;background:#fff;box-shadow:0 4px 14px rgba(25,20,35,.05);}
+.dashboard-exco-card img,.dashboard-exco-placeholder{display:block;width:100%;height:190px;object-fit:cover;background:#f2eef7;}
+.dashboard-exco-placeholder{display:flex;align-items:center;justify-content:center;color:#5a3b80;font-weight:800;letter-spacing:2px;}
+.dashboard-exco-card strong,.dashboard-exco-card span,.dashboard-exco-card small{display:block;}
+.dashboard-exco-card strong{color:#30213f;line-height:1.35;}
+.dashboard-exco-card span{color:#65458b;font-weight:700;font-size:.9rem;margin-top:5px;}
+.dashboard-exco-card small{color:#777;margin-top:4px;}
+.empty-state{padding:18px;border:1px dashed #d8d0e2;border-radius:12px;background:#faf9fc;color:#625a6c;}
+.member-directory-card{min-height:116px;border:1px solid #ece7f0;border-radius:14px;transition:transform .18s ease,box-shadow .18s ease;}
+.member-directory-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(25,20,35,.08);}
+.member-directory-card .avatar{flex:0 0 76px;width:76px;height:86px;object-fit:cover;border-radius:10px;}
+.member-directory-card>div:last-child{min-width:0;overflow-wrap:anywhere;}
+@media(max-width:575.98px){.dashboard-exco-card img,.dashboard-exco-placeholder{height:150px}.member-directory-card{padding:12px!important}.member-directory-card .avatar{flex-basis:64px;width:64px;height:76px}}

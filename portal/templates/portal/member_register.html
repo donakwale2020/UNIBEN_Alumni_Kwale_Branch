@@ -47,7 +47,9 @@
           <label for="{{form.photograph.id_for_label}}">Choose a photograph from your device, or use the camera</label>
           {{form.photograph}}{{form.photograph.errors}}
           <div class="camera-actions mt-2">
-            <button type="button" class="btn btn-outline-purple btn-sm" id="start-camera">Use computer camera</button>
+            <label class="form-label mb-1" for="camera-facing">Camera</label>
+            <select id="camera-facing" class="form-select form-select-sm mb-2" style="max-width:240px"><option value="user" selected>Front camera (default)</option><option value="environment">Back camera</option></select>
+            <button type="button" class="btn btn-outline-purple btn-sm" id="start-camera">Use camera</button>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="take-photo" disabled>Capture photo</button>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="stop-camera" disabled>Stop camera</button>
           </div>
@@ -116,6 +118,7 @@
   const start = document.getElementById("start-camera");
   const capture = document.getElementById("take-photo");
   const stop = document.getElementById("stop-camera");
+  const facing = document.getElementById("camera-facing");
   let stream = null;
   function showPreview(src){ preview.src = src; preview.classList.remove("d-none"); placeholder.classList.add("d-none"); }
   fileInput.addEventListener("change", function(){
@@ -128,13 +131,22 @@
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}, audio:false});
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing.value}}, audio:false});
       video.srcObject = stream; video.classList.remove("d-none");
       capture.disabled = false; stop.disabled = false; start.disabled = true;
       message.textContent = "Camera ready. Position your face and select Capture photo.";
     } catch (err) {
       message.textContent = "Camera permission was not granted or the camera is unavailable. You can still upload a passport photograph.";
     }
+  });
+  facing.addEventListener("change", async function(){
+    if (!stream) return;
+    try {
+      stream.getTracks().forEach(track => track.stop());
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing.value}}, audio:false});
+      video.srcObject = stream;
+      message.textContent = (facing.value === "user" ? "Front" : "Back") + " camera selected.";
+    } catch (err) { message.textContent = "Unable to switch camera. Please try again."; }
   });
   capture.addEventListener("click", function(){
     if (!stream) return;
