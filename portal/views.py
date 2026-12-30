@@ -1,4 +1,4 @@
-import uuid, requests, csv, io, os
+import uuid, requests, csv, io, os, re
 from django.core.files.base import ContentFile
 from decimal import Decimal
 from django.conf import settings
