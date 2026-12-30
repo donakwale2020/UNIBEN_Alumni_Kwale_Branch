@@ -318,29 +318,77 @@ def _normalised_group_names(user):
     }
 
 def _executive_role_names(user):
-    """Return active EXCO roles for the signed-in officer, including legacy records.
+    """Return canonical active EXCO roles for the signed-in officer.
 
-    Older Executive records may have been saved before the member-to-login link
-    was populated. In that case use the officer's registered email as a safe
-    secondary link so existing Chairmen and Secretaries are recognised without
-    asking an administrator to assign their roles again.
+    Match legacy EXCO entries through the linked Member, email, or exact
+    account/member name. Name matching is deliberately included even when an
+    email exists because older imports often contain a different/blank email.
     """
-    if not user.is_authenticated:
+    if not getattr(user, "is_authenticated", False):
         return set()
 
     identity = Q(member__user=user)
-    account_email = (getattr(user, "email", "") or "").strip()
-    member = Member.objects.filter(user=user).only("email", "full_name").first()
-    member_email = (member.email or "").strip() if member else ""
-    emails = {value.casefold() for value in (account_email, member_email) if value}
+    member = Member.objects.filter(user=user).first()
+    emails = {
+        (getattr(user, "email", "") or "").strip(),
+        ((member.email or "").strip() if member else ""),
+    }
     for email in emails:
-        identity |= Q(email__iexact=email) | Q(member__email__iexact=email)
-    if not emails and member and (member.full_name or "").strip():
-        identity |= Q(name__iexact=member.full_name.strip())
+        if email:
+            identity |= Q(email__iexact=email) | Q(member__email__iexact=email)
+
+    names = set()
+    for value in (
+        getattr(user, "get_full_name", lambda: "")(),
+        getattr(user, "username", ""),
+        (member.full_name if member else ""),
+        (member.former_name if member else ""),
+    ):
+        value = " ".join((value or "").strip().split())
+        if value:
+            names.add(value)
+    if member:
+        structured = " ".join(
+            part for part in (member.first_name, member.other_name, member.surname)
+            if (part or "").strip()
+        ).strip()
+        if structured:
+            names.add(" ".join(structured.split()))
+    for name in names:
+        identity |= Q(name__iexact=name)
+
+    # Legacy imports sometimes reverse name order or include extra spacing.
+    # Compare normalised full-name tokens as a secondary exact-identity match.
+    def _name_key(value):
+        return " ".join(sorted(re.findall(r"[a-z0-9]+", (value or "").casefold())))
+
+    name_keys = {_name_key(value) for value in names if _name_key(value)}
+    if name_keys:
+        matching_ids = [
+            row_id for row_id, row_name in Executive.objects.filter(active=True).values_list("pk", "name")
+            if _name_key(row_name) in name_keys
+        ]
+        if matching_ids:
+            identity |= Q(pk__in=matching_ids)
 
     roles = set()
     for position in Executive.objects.filter(active=True).filter(identity).values_list("position", flat=True):
-        roles.add(" ".join((position or "").lower().replace("_", " ").replace("-", " ").split()))
+        label = " ".join((position or "").lower().replace("_", " ").replace("-", " ").split())
+        if not label:
+            continue
+        roles.add(label)
+        # Canonicalise common legacy position descriptions without confusing
+        # Vice Chairman with Chairman or Assistant Secretary with Secretary.
+        if "vice chairman" in label or "vice chairmen" in label:
+            roles.add("vice chairman")
+        elif "assistant secretary" in label:
+            roles.add("assistant secretary")
+        elif "chairman" in label:
+            roles.add("chairman")
+        elif label == "secretary" or label.startswith("secretary "):
+            roles.add("secretary")
+        elif label in {"pro", "public relations officer"} or "public relations officer" in label:
+            roles.add("pro")
     return roles
 
 
