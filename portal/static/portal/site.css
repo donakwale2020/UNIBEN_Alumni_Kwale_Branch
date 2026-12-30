@@ -506,3 +506,39 @@ table{vertical-align:middle}
     padding: .7rem .75rem;
   }
 }
+
+/* Member login password recovery link */
+.forgot-password-row{
+  display:flex;
+  justify-content:flex-end;
+  align-items:center;
+  width:100%;
+  margin:0 0 16px;
+}
+.forgot-password-link{
+  display:inline-block;
+  color:#563078!important;
+  font-weight:700;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  padding:6px 0;
+  min-height:32px;
+}
+.forgot-password-link:hover{color:#32114f!important}
+.member-login-submit{width:100%}
+@media(max-width:767px){
+  .forgot-password-row{justify-content:flex-start;margin:0 0 14px}
+  .forgot-password-link{font-size:1rem}
+  .member-login-submit{width:100%}
+}
+
+/* Accessible show/hide control on member login password field */
+.password-input-wrap{position:relative;width:100%}
+.password-input-wrap input{width:100%;padding-right:76px!important}
+.password-toggle-btn{
+  position:absolute;right:10px;top:50%;transform:translateY(-50%);
+  border:0;background:transparent;color:#563078;font-weight:700;
+  padding:8px 10px;min-height:36px;border-radius:7px;cursor:pointer;
+}
+.password-toggle-btn:hover{background:#f3edf8;color:#32114f}
+.password-toggle-btn:focus-visible{outline:3px solid #d8ad4570;outline-offset:2px}

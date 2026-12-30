@@ -1,6 +1,7 @@
 from django.urls import path
 from django.contrib.auth import views as auth_views
 from .auth_views import SafeLoginView
+from .delegation_views import delegate_officer_permissions
 from . import views
 urlpatterns = [
 
@@ -25,6 +26,7 @@ urlpatterns = [
  path("create-member-account/", views.create_member_account, name="create_member_account"),
  path("manage/", views.content_manager, name="content_manager"),
  path("manage/announcements/add/", views.add_announcement, name="add_announcement"),
+ path("manage/officer-delegation/", delegate_officer_permissions, name="delegate_officer_permissions"),
  path("manage/downloads/add/", views.add_download, name="add_download"),
  path("manage/careers/add/", views.add_career, name="add_career"),
  path("manage/awards/add/", views.add_award, name="add_award"),

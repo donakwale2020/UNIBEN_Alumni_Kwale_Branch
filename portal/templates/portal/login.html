@@ -10,14 +10,40 @@
       {% for field in form %}
         <div class="mb-3">
           <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
+          {% if field.name == "password" %}
+            <div class="password-input-wrap">
+              {{ field }}
+              <button class="password-toggle-btn" type="button" data-password-toggle aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+          {% else %}
+            {{ field }}
+          {% endif %}
           {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
         </div>
       {% endfor %}
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-      <button class="btn btn-gold" type="submit">Sign in</button>
+      <div class="forgot-password-row">
+        <a class="forgot-password-link" href="{% url 'password_reset' %}">Forgot Password?</a>
+      </div>
+      <button class="btn btn-gold member-login-submit" type="submit">Sign in</button>
     </form>
     <p class="mt-3">Already registered member? <a href="{% url 'create_member_account' %}">Sign Up / Create your member account</a>.</p>
   </div>
 </div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll("[data-password-toggle]").forEach(function (toggle) {
+    toggle.addEventListener("click", function () {
+      const wrapper = toggle.closest(".password-input-wrap");
+      const input = wrapper ? wrapper.querySelector('input[name="password"]') : null;
+      if (!input) return;
+      const showing = input.type === "password";
+      input.type = showing ? "text" : "password";
+      toggle.textContent = showing ? "Hide" : "Show";
+      toggle.setAttribute("aria-label", showing ? "Hide password" : "Show password");
+      toggle.setAttribute("aria-pressed", showing ? "true" : "false");
+    });
+  });
+});
+</script>
 {% endblock %}

@@ -144,6 +144,10 @@ goto :step5
 
 :step5
 call :log "[5/12] Verify installed packages and Django system check"
+REM Remove stale Python bytecode before loading Django modules. This prevents
+REM old portal.views / portal.urls bytecode from shadowing the current source.
+for /d /r %%D in (__pycache__) do @if exist "%%D" rd /s /q "%%D" 2>nul
+for /r %%F in (*.pyc) do @if exist "%%F" del /q "%%F" 2>nul
 "%PYEXE%" -m pip check
 if errorlevel 1 (
   call :fail "Python dependency check found a conflict. See build.log."

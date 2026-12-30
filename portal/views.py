@@ -317,6 +317,38 @@ def _normalised_group_names(user):
         for name in user.groups.values_list("name", flat=True)
     }
 
+def _executive_role_names(user):
+    """Current EXCO positions attached to the signed-in member account."""
+    if not user.is_authenticated:
+        return set()
+    roles = set()
+    for ex in Executive.objects.filter(active=True, member__user=user).values_list("position", flat=True):
+        roles.add(" ".join((ex or "").lower().replace("_", " ").replace("-", " ").split()))
+    return roles
+
+
+def _can_publish_announcements(user):
+    if not user.is_authenticated:
+        return False
+    groups = _normalised_group_names(user)
+    exco = _executive_role_names(user)
+    return bool(
+        _is_system_admin(user) or groups.intersection({"chairman", "secretary", "pro", "public relations officer"})
+        or exco.intersection({"chairman", "secretary", "pro", "public relations officer"})
+        or groups.intersection({"delegated chairman", "delegated secretary"})
+        or ThriftCommitteeMember.objects.filter(user=user, active=True, role__in=["CHAIRMAN", "SECRETARY"]).exists()
+    )
+
+
+def _can_upload_minutes(user):
+    if not user.is_authenticated:
+        return False
+    groups = _normalised_group_names(user)
+    exco = _executive_role_names(user)
+    return bool(_is_system_admin(user) or "secretary" in groups or "assistant secretary" in groups
+                or "secretary" in exco or "assistant secretary" in exco or "delegated secretary" in groups)
+
+
 def _is_membership_approver(user):
     """One approval by any authorised officer is sufficient for membership activation."""
     groups = _normalised_group_names(user)
@@ -420,6 +452,11 @@ def manage_executives(request, pk=None):
                 form.add_error("photograph", "Select a photograph or capture one with the camera.")
                 return render(request, "portal/manage_executives.html", {"form":form, "editing":bool(instance), "executives":Executive.objects.order_by("display_order","name"), "members":Member.objects.filter(status="ACTIVE").order_by("full_name")})
             obj.save()
+            # Ensure the PRO system role exists and is attached to the appointed PRO account.
+            if obj.position.strip().casefold() in {"pro", "public relations officer"} and member.user_id:
+                from django.contrib.auth.models import Group
+                pro_group, _ = Group.objects.get_or_create(name="PRO")
+                member.user.groups.add(pro_group)
             AuditTrail.objects.create(actor=request.user, action="UPDATE" if instance else "CREATE",
                 model_name="Executive", object_id=str(obj.pk), description=f"EXCO profile saved: {obj.name} – {obj.position}")
             messages.success(request, "Serving EXCO profile saved using the selected registered member's details.")
@@ -1272,6 +1309,10 @@ def dashboard(request):
         "member": member,
         "is_member_admin": is_member_admin,
         "can_manage_executive_register": _can_manage_executive_register(request.user),
+        "can_publish_announcements": _can_publish_announcements(request.user),
+        "can_upload_minutes": _can_upload_minutes(request.user),
+        "can_delegate_chairman": bool(_is_system_admin(request.user) or "chairman" in _normalised_group_names(request.user)),
+        "can_delegate_secretary": bool(_is_system_admin(request.user) or "secretary" in _normalised_group_names(request.user)),
         "dashboard_executives": Executive.objects.filter(active=True).order_by("display_order", "name"),
         "can_review_membership": _is_membership_approver(request.user),
         "financial_year": financial_year,
@@ -1445,8 +1486,9 @@ def verify_payment(request):
 
 
 @login_required
-@permission_required("portal.add_meetingminutes", raise_exception=True)
 def upload_minutes(request):
+    if not _can_upload_minutes(request.user):
+        raise PermissionDenied("Only the Secretary, an authorised Assistant Secretary, or an administrator may upload meeting minutes.")
     if request.method == "POST":
         form = MeetingMinutesForm(request.POST, request.FILES)
         if form.is_valid():
@@ -1930,9 +1972,27 @@ def _content_form_view(request, form_class, page_title, success_message, redirec
     })
 
 
+
+
+
+@login_required
 def add_announcement(request):
-    return _content_form_view(request, AnnouncementForm, "Upload Announcement",
-        "Announcement saved successfully.", "announcements", "Announcement")
+    if not _can_publish_announcements(request.user):
+        raise PermissionDenied("Only authorised Association or Thrift Committee officers may publish announcements.")
+    if request.method == "POST":
+        form = AnnouncementForm(request.POST, request.FILES)
+        if form.is_valid():
+            obj = form.save()
+            AuditTrail.objects.create(actor=request.user, action="UPLOAD", model_name="Announcement",
+                object_id=str(obj.pk), description=f"Announcement: {obj.title}")
+            messages.success(request, "Announcement saved successfully.")
+            return redirect("announcements")
+    else:
+        form = AnnouncementForm()
+    return render(request, "portal/manage_content_form.html", {
+        "form": form, "page_title": "Upload Announcement", "submit_label": "Save and Publish",
+        "back_url_name": "dashboard",
+    })
 
 
 def add_download(request):
