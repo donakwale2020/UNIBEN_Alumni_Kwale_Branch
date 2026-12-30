@@ -442,3 +442,67 @@ table{vertical-align:middle}
   .member-payment-history-table th,
   .member-payment-history-table td { font-size: .88rem; padding: .7rem .65rem; }
 }
+
+
+/* Member dashboard finance tables: keep columns readable on narrow screens.
+   Mobile users can scroll each table horizontally instead of forcing words
+   into one-letter columns. */
+.member-finance-table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.member-finance-table {
+  width: 100%;
+  min-width: 680px;
+  table-layout: auto;
+  margin-bottom: 0;
+}
+.member-finance-table th,
+.member-finance-table td {
+  padding: .8rem .9rem;
+  vertical-align: middle;
+  writing-mode: horizontal-tb !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+}
+.member-finance-table th {
+  white-space: nowrap !important;
+  font-weight: 700;
+  color: var(--purple);
+  line-height: 1.35;
+}
+.member-finance-table td { white-space: nowrap; }
+.member-finance-table td[colspan] {
+  white-space: normal;
+  min-width: 0;
+  line-height: 1.5;
+}
+.member-assessments-table { min-width: 850px; }
+.member-assessments-table th:nth-child(2),
+.member-assessments-table td:nth-child(2) { min-width: 230px; white-space: normal; }
+.member-assessments-table th:last-child,
+.member-assessments-table td:last-child { min-width: 175px; }
+.member-thrift-table, .member-loan-table { min-width: 690px; }
+.member-thrift-table th:nth-child(3),
+.member-thrift-table td:nth-child(3),
+.member-loan-table th:nth-child(2),
+.member-loan-table td:nth-child(2) { min-width: 145px; }
+.member-finance-table a { white-space: nowrap; }
+@media (max-width: 767.98px) {
+  .member-finance-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    padding-bottom: 8px;
+  }
+  .member-finance-table { font-size: .9rem; }
+  .member-finance-table th, .member-finance-table td {
+    padding: .7rem .75rem;
+  }
+}
