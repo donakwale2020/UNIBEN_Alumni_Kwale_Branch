@@ -461,11 +461,16 @@ def manage_past_leadership(request, pk=None):
         if not instance and requested_position in {"CHAIRMAN", "VICE_CHAIRMAN", "SECRETARY"}:
             initial["position"] = requested_position
         form = PastLeadershipForm(instance=instance, initial=initial)
+    past_groups = [
+        ("Past Chairmen", PastExecutive.objects.filter(position="CHAIRMAN").select_related()),
+        ("Past Vice Chairmen", PastExecutive.objects.filter(position="VICE_CHAIRMAN").select_related()),
+        ("Past Secretaries", PastExecutive.objects.filter(position="SECRETARY").select_related()),
+    ]
     return render(request, "portal/manage_past_leadership.html", {
-        "form":form, "editing":bool(instance),
-        "past_groups":[("Past Chairmen", PastExecutive.objects.filter(position="CHAIRMAN")),
-                       ("Past Vice Chairmen", PastExecutive.objects.filter(position="VICE_CHAIRMAN")),
-                       ("Past Secretaries", PastExecutive.objects.filter(position="SECRETARY"))],
+        "form": form,
+        "editing": bool(instance),
+        "past_groups": past_groups,
+        "registered_member_count": Member.objects.filter(status="ACTIVE").count(),
     })
 
 @login_required

@@ -169,24 +169,60 @@ class ExecutiveForm(forms.ModelForm):
         self.fields["photograph"].required = False
 
 class PastLeadershipForm(forms.ModelForm):
+    # Select an existing, approved alumni member. The selected member's
+    # registered name and passport photograph are used by default.
+    member = forms.ModelChoiceField(
+        queryset=Member.objects.none(),
+        required=True,
+        label="Registered member",
+        empty_label="Search/select a registered member",
+        widget=forms.Select(attrs={"class": "form-select", "id": "id_member"}),
+    )
+
     class Meta:
         model = PastExecutive
-        fields = ["name", "position", "year_started", "year_ended", "biography", "photograph", "display_order"]
+        fields = ["position", "year_started", "year_ended", "biography", "photograph", "display_order"]
         widgets = {
-            "name": forms.TextInput(attrs={"class":"form-control"}),
-            "position": forms.Select(attrs={"class":"form-select"}),
-            "year_started": forms.NumberInput(attrs={"class":"form-control", "min":1950, "max":2100}),
-            "year_ended": forms.NumberInput(attrs={"class":"form-control", "min":1950, "max":2100}),
-            "biography": forms.Textarea(attrs={"class":"form-control", "rows":3}),
-            "photograph": forms.ClearableFileInput(attrs={"accept":"image/*", "capture":"user", "class":"form-control", "data-camera-input":"1"}),
-            "display_order": forms.NumberInput(attrs={"class":"form-control"}),
+            "position": forms.Select(attrs={"class": "form-select"}),
+            "year_started": forms.NumberInput(attrs={"class": "form-control", "min": 1950, "max": 2100}),
+            "year_ended": forms.NumberInput(attrs={"class": "form-control", "min": 1950, "max": 2100}),
+            "biography": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
+            "photograph": forms.ClearableFileInput(attrs={"accept": "image/*", "capture": "user", "class": "form-control", "data-camera-input": "1"}),
+            "display_order": forms.NumberInput(attrs={"class": "form-control"}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["member"].queryset = Member.objects.filter(status="ACTIVE").order_by("surname", "first_name", "full_name")
+        self.fields["biography"].required = False
+        self.fields["photograph"].required = False
+        self.fields["display_order"].required = False
+        if self.instance and self.instance.pk:
+            matched = self.fields["member"].queryset.filter(full_name=self.instance.name).first()
+            if matched:
+                self.initial["member"] = matched.pk
+
     def clean(self):
         cleaned = super().clean()
         start, end = cleaned.get("year_started"), cleaned.get("year_ended")
         if start and end and end < start:
             self.add_error("year_ended", "Year ended cannot be earlier than year started.")
         return cleaned
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        member = self.cleaned_data["member"]
+        obj.name = member.full_name or " ".join(
+            part for part in [member.surname, member.first_name, member.other_name] if part
+        )
+        # An explicitly uploaded replacement photograph takes precedence.
+        # Otherwise use the member's existing registered passport photograph.
+        if not self.cleaned_data.get("photograph") and member.photograph:
+            obj.photograph = member.photograph
+        if commit:
+            obj.save()
+            self.save_m2m()
+        return obj
 
 class SiteSettingsForm(forms.ModelForm):
     class Meta:

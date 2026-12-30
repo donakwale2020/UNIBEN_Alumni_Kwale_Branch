@@ -1,11 +1,180 @@
-{% extends 'portal/base.html' %}{% block content %}
-<section class="page-hero"><div class="container py-4"><h1>Past Chairmen, Vice Chairmen & Secretaries</h1><p>Maintain the branch's leadership history and years served.</p></div></section>
-<div class="container py-5"><div class="content-card mb-4"><div class="d-flex justify-content-between align-items-center"><h3>{% if editing %}Update Past Leader{% else %}Add Past Chairman, Vice Chairman or Secretary{% endif %}</h3><div class="d-flex gap-2"><a class="btn btn-outline-purple" href="{% url 'manage_executives' %}">Present Executives</a><a class="btn btn-outline-purple" href="{% url 'dashboard' %}">Back to Dashboard</a></div></div>
-<form method="post" enctype="multipart/form-data" class="row g-3">{% csrf_token %}{{form.non_field_errors}}{% for field in form %}<div class="col-md-6"><label class="form-label">{{field.label}}</label>{{field}}{% for e in field.errors %}<div class="text-danger small">{{e}}</div>{% endfor %}</div>{% endfor %}
-<div class="col-12"><label class="form-label d-block" for="past-camera-facing">Camera</label><select id="past-camera-facing" class="form-select mb-2" style="max-width:240px"><option value="user" selected>Front camera (default)</option><option value="environment">Back camera</option></select><button type="button" class="btn btn-outline-purple" data-start-camera>Take picture using camera</button> <button type="button" class="btn btn-outline-secondary" data-stop-camera>Stop camera</button><small id="camera-status" class="d-block text-muted mt-2" aria-live="polite"></small><video data-camera-preview autoplay playsinline class="camera-preview mt-2" hidden></video><canvas data-camera-canvas hidden></canvas><button type="button" class="btn btn-gold mt-2" data-capture-photo hidden>Capture photograph</button><small class="d-block text-muted">Alternatively select an image file. Camera access requires HTTPS or localhost.</small></div><div class="col-12"><button class="btn btn-gold">Save Past Leader</button></div></form></div>
-{% for title, records in past_groups %}
-<div class="content-card mb-4"><h3>{{title}}</h3><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Photo</th><th>Name</th><th>Years served</th><th>Action</th></tr></thead><tbody>{% for x in records %}<tr><td>{% if x.photograph %}<img src="{{x.photograph.url}}" width="55" height="55" style="object-fit:cover;border-radius:50%">{% endif %}</td><td>{{x.name}}</td><td>{{x.year_started|default:"—"}} – {{x.year_ended|default:"—"}}</td><td><a class="btn btn-sm btn-outline-purple" href="{% url 'edit_past_leadership' x.pk %}">Edit</a> <form method="post" action="{% url 'delete_past_leadership' x.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete this past leadership record?')">Delete</button></form></td></tr>{% empty %}<tr><td colspan="4">No records.</td></tr>{% endfor %}</tbody></table></div></div>
-{% endfor %}
+{% extends 'portal/base.html' %}
+{% block content %}
+<style>
+.past-leadership-wrap{max-width:1120px;margin:0 auto}
+.past-leadership-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1.25rem;flex-wrap:wrap}
+.past-leadership-actions{display:flex;gap:.65rem;flex-wrap:wrap}
+.past-leadership-actions .btn{white-space:normal;min-width:145px}
+.past-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.past-field{min-width:0}.past-field.full{grid-column:1/-1}
+.past-field label{display:block;font-weight:600;margin-bottom:.4rem}
+.past-field .form-control,.past-field .form-select{width:100%;min-width:0}
+.past-photo-preview{width:104px;height:104px;object-fit:cover;border-radius:50%;border:3px solid #eee;display:block;background:#f5f5f5}
+.past-table th,.past-table td{vertical-align:middle;white-space:normal}
+.past-person{display:flex;align-items:center;gap:.7rem;min-width:190px}
+.past-person img{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 48px}
+.past-table .actions{white-space:nowrap}
+@media(max-width:640px){
+ .past-leadership-wrap{padding-left:0;padding-right:0}
+ .past-leadership-head{display:block}
+ .past-leadership-head h3{font-size:1.35rem;line-height:1.35;margin-bottom:1rem}
+ .past-leadership-actions{display:grid;grid-template-columns:1fr 1fr}
+ .past-leadership-actions .btn{min-width:0;width:100%;font-size:.9rem;padding:.65rem .45rem}
+ .past-form-grid{grid-template-columns:1fr}
+ .past-field.full{grid-column:auto}
+ .past-table{min-width:620px}
+}
+</style>
+
+<section class="page-hero">
+ <div class="container py-4">
+  <h1>Past Chairmen, Vice Chairmen &amp; Secretaries</h1>
+  <p>Maintain the branch's leadership history and years served.</p>
+ </div>
+</section>
+
+<div class="container py-4 past-leadership-wrap">
+ <div class="content-card mb-4">
+  <div class="past-leadership-head mb-4">
+   <div>
+    <h3 class="mb-1">{% if editing %}Update Past Executive{% else %}Add Past Executive{% endif %}</h3>
+    <p class="text-muted mb-0">Select an active registered member. Their registered name and passport photograph will be used automatically.</p>
+   </div>
+   <div class="past-leadership-actions">
+    <a class="btn btn-outline-purple" href="{% url 'manage_executives' %}">Present Executives</a>
+    <a class="btn btn-outline-purple" href="{% url 'dashboard' %}">Back to Dashboard</a>
+   </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data">
+   {% csrf_token %}
+   {{ form.non_field_errors }}
+   <div class="past-form-grid">
+    <div class="past-field full">
+     <label for="{{ form.member.id_for_label }}">{{ form.member.label }}</label>
+     {{ form.member }}
+     {% for e in form.member.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+     <small class="text-muted">{{ registered_member_count }} active registered members available.</small>
+    </div>
+    <div class="past-field">
+     <label for="{{ form.position.id_for_label }}">Position</label>{{ form.position }}
+     {% for e in form.position.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="past-field">
+     <label for="{{ form.year_started.id_for_label }}">Year started</label>{{ form.year_started }}
+     {% for e in form.year_started.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="past-field">
+     <label for="{{ form.year_ended.id_for_label }}">Year ended</label>{{ form.year_ended }}
+     {% for e in form.year_ended.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="past-field">
+     <label for="{{ form.display_order.id_for_label }}">Display order</label>{{ form.display_order }}
+     {% for e in form.display_order.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="past-field full">
+     <label>Registered passport photograph</label>
+     <div class="d-flex align-items-center gap-3 flex-wrap">
+      <img id="past-member-photo-preview" class="past-photo-preview" src="" alt="Selected member photograph" hidden>
+      <div><span id="past-photo-status" class="text-muted">Select a member to preview their uploaded photograph.</span>
+       <div class="small text-muted">The member's existing photograph is the default. Upload below only to replace it for this historical record.</div>
+      </div>
+     </div>
+    </div>
+    <div class="past-field full">
+     <label for="{{ form.photograph.id_for_label }}">Alternative photograph (optional)</label>
+     {{ form.photograph }}
+     {% for e in form.photograph.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="past-field full">
+     <label for="{{ form.biography.id_for_label }}">Biography</label>{{ form.biography }}
+     {% for e in form.biography.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+   </div>
+
+   <div class="mt-4">
+    <label class="form-label d-block" for="past-camera-facing">Camera</label>
+    <select id="past-camera-facing" class="form-select mb-2" style="max-width:260px">
+     <option value="user" selected>Front camera (default)</option><option value="environment">Back camera</option>
+    </select>
+    <div class="d-flex gap-2 flex-wrap">
+     <button type="button" class="btn btn-outline-purple" data-start-camera>Take replacement photograph</button>
+     <button type="button" class="btn btn-outline-secondary" data-stop-camera>Stop camera</button>
+    </div>
+    <small id="camera-status" class="d-block text-muted mt-2" aria-live="polite"></small>
+    <video data-camera-preview autoplay playsinline class="camera-preview mt-2" hidden></video>
+    <canvas data-camera-canvas hidden></canvas>
+    <button type="button" class="btn btn-gold mt-2" data-capture-photo hidden>Capture photograph</button>
+    <small class="d-block text-muted mt-2">Camera access requires HTTPS or localhost.</small>
+   </div>
+   <div class="mt-4"><button class="btn btn-gold w-100 w-sm-auto">Save Past Executive</button></div>
+  </form>
+ </div>
+
+ {% for title, records in past_groups %}
+ <div class="content-card mb-4">
+  <h3 class="mb-3">{{ title }}</h3>
+  <div class="table-responsive">
+   <table class="table table-hover align-middle past-table">
+    <thead><tr><th>Executive</th><th>Years served</th><th>Biography</th><th>Actions</th></tr></thead>
+    <tbody>
+     {% for x in records %}
+     <tr>
+      <td><div class="past-person">
+       {% if x.photograph %}<img src="{{ x.photograph.url }}" alt="{{ x.name }}">{% else %}<div class="past-photo-preview" style="width:48px;height:48px;flex-basis:48px"></div>{% endif %}
+       <div><strong>{{ x.name }}</strong><div class="small text-muted">{{ x.get_position_display }}</div></div>
+      </div></td>
+      <td>{{ x.year_started|default:"—" }} – {{ x.year_ended|default:"—" }}</td>
+      <td>{{ x.biography|default:"—"|truncatewords:18 }}</td>
+      <td class="actions">
+       <a class="btn btn-sm btn-outline-purple" href="{% url 'edit_past_leadership' x.pk %}">Edit</a>
+       <form method="post" action="{% url 'delete_past_leadership' x.pk %}" class="d-inline">{% csrf_token %}
+        <button class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete this past executive record?')">Delete</button>
+       </form>
+      </td>
+     </tr>
+     {% empty %}<tr><td colspan="4" class="text-center text-muted py-4">No past executives registered in this category.</td></tr>{% endfor %}
+    </tbody>
+   </table>
+  </div>
+ </div>
+ {% endfor %}
+</div>
+
 <script>
-(()=>{const input=document.querySelector('[data-camera-input]'),video=document.querySelector('[data-camera-preview]'),canvas=document.querySelector('[data-camera-canvas]'),start=document.querySelector('[data-start-camera]'),stop=document.querySelector('[data-stop-camera]'),capture=document.querySelector('[data-capture-photo]'),facing=document.getElementById('past-camera-facing');let stream=null;if(!input||!start)return;async function openSelectedCamera(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing.value}},audio:false});video.srcObject=stream;video.hidden=false;capture.hidden=false;}start.addEventListener('click',async()=>{try{await openSelectedCamera();}catch(e){if(document.getElementById('camera-status'))document.getElementById('camera-status').textContent='Camera unavailable. Allow camera access or choose a photograph file.';}});facing.addEventListener('change',async()=>{if(!stream)return;try{await openSelectedCamera();}catch(e){document.getElementById('camera-status').textContent='Unable to switch camera. Please try again.';}});stop.addEventListener('click',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.hidden=true;capture.hidden=true;});capture.addEventListener('click',()=>{canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d').drawImage(video,0,0);canvas.toBlob(blob=>{const dt=new DataTransfer();dt.items.add(new File([blob],'past-leader-camera.jpg',{type:'image/jpeg'}));input.files=dt.files;if(document.getElementById('camera-status'))document.getElementById('camera-status').textContent='Photograph captured. Save the form to upload it.';},'image/jpeg',.9);});})();
-</script>{% endblock %}
+(()=> {
+ const memberSelect=document.getElementById('id_member');
+ const photoPreview=document.getElementById('past-member-photo-preview');
+ const photoStatus=document.getElementById('past-photo-status');
+ const fileInput=document.querySelector('[data-camera-input]');
+ const video=document.querySelector('[data-camera-preview]');
+ const canvas=document.querySelector('[data-camera-canvas]');
+ const start=document.querySelector('[data-start-camera]');
+ const stop=document.querySelector('[data-stop-camera]');
+ const capture=document.querySelector('[data-capture-photo]');
+ const facing=document.getElementById('past-camera-facing');
+ let stream=null;
+ // Member photo URLs are emitted by Django for active members, keyed by PK.
+ const memberPhotos={ {% for m in form.fields.member.queryset %}"{{ m.pk }}":{% if m.photograph %}"{{ m.photograph.url|escapejs }}"{% else %}""{% endif %},{% endfor %} };
+ function updateMemberPhoto(){
+  if(!memberSelect)return;
+  const url=memberPhotos[memberSelect.value]||'';
+  photoPreview.hidden=!url;
+  if(url){photoPreview.src=url;photoStatus.textContent='Using this member’s registered passport photograph by default.';}
+  else{photoPreview.removeAttribute('src');photoStatus.textContent='No registered photograph found. Upload an alternative photograph if available.';}
+ }
+ memberSelect?.addEventListener('change',updateMemberPhoto);
+ updateMemberPhoto();
+ if(!start||!fileInput)return;
+ async function openSelectedCamera(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing.value}},audio:false});
+  video.srcObject=stream;video.hidden=false;capture.hidden=false;
+ }
+ start.addEventListener('click',async()=>{try{await openSelectedCamera();}catch(e){document.getElementById('camera-status').textContent='Camera unavailable. Allow camera access or choose a photograph file.';}});
+ facing.addEventListener('change',async()=>{if(stream){try{await openSelectedCamera();}catch(e){document.getElementById('camera-status').textContent='Unable to switch camera.';}}});
+ stop.addEventListener('click',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.hidden=true;capture.hidden=true;});
+ capture.addEventListener('click',()=>{canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d').drawImage(video,0,0);canvas.toBlob(blob=>{const dt=new DataTransfer();dt.items.add(new File([blob],'past-executive-camera.jpg',{type:'image/jpeg'}));fileInput.files=dt.files;document.getElementById('camera-status').textContent='Replacement photograph captured. Save the form to upload it.';},'image/jpeg',.9);});
+})();
+</script>
+{% endblock %}
