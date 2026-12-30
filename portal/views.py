@@ -318,12 +318,29 @@ def _normalised_group_names(user):
     }
 
 def _executive_role_names(user):
-    """Current EXCO positions attached to the signed-in member account."""
+    """Return active EXCO roles for the signed-in officer, including legacy records.
+
+    Older Executive records may have been saved before the member-to-login link
+    was populated. In that case use the officer's registered email as a safe
+    secondary link so existing Chairmen and Secretaries are recognised without
+    asking an administrator to assign their roles again.
+    """
     if not user.is_authenticated:
         return set()
+
+    identity = Q(member__user=user)
+    account_email = (getattr(user, "email", "") or "").strip()
+    member = Member.objects.filter(user=user).only("email", "full_name").first()
+    member_email = (member.email or "").strip() if member else ""
+    emails = {value.casefold() for value in (account_email, member_email) if value}
+    for email in emails:
+        identity |= Q(email__iexact=email) | Q(member__email__iexact=email)
+    if not emails and member and (member.full_name or "").strip():
+        identity |= Q(name__iexact=member.full_name.strip())
+
     roles = set()
-    for ex in Executive.objects.filter(active=True, member__user=user).values_list("position", flat=True):
-        roles.add(" ".join((ex or "").lower().replace("_", " ").replace("-", " ").split()))
+    for position in Executive.objects.filter(active=True).filter(identity).values_list("position", flat=True):
+        roles.add(" ".join((position or "").lower().replace("_", " ").replace("-", " ").split()))
     return roles
 
 
@@ -1298,6 +1315,18 @@ def dashboard(request):
             member=thrift_member, status="APPROVED"
         ).aggregate(v=Sum("amount"))["v"] or Decimal("0.00")
     is_member_admin = _content_manager_required(request.user) or request.user.is_superuser
+    officer_groups = _normalised_group_names(request.user)
+    officer_exco_roles = _executive_role_names(request.user)
+    can_delegate_chairman = bool(
+        _is_system_admin(request.user)
+        or "chairman" in officer_groups
+        or "chairman" in officer_exco_roles
+    )
+    can_delegate_secretary = bool(
+        _is_system_admin(request.user)
+        or "secretary" in officer_groups
+        or "secretary" in officer_exco_roles
+    )
     borrower_filter = Q(borrower_user=request.user)
     if thrift_member:
         borrower_filter |= Q(member=thrift_member)
@@ -1311,18 +1340,10 @@ def dashboard(request):
         "can_manage_executive_register": _can_manage_executive_register(request.user),
         "can_publish_announcements": _can_publish_announcements(request.user),
         "can_upload_minutes": _can_upload_minutes(request.user),
-        # Show delegation controls for officers identified either by their
-        # system group or by their active Executive Committee appointment.
-        "can_delegate_chairman": bool(
-            _is_system_admin(request.user)
-            or "chairman" in _normalised_group_names(request.user)
-            or "chairman" in _executive_role_names(request.user)
-        ),
-        "can_delegate_secretary": bool(
-            _is_system_admin(request.user)
-            or "secretary" in _normalised_group_names(request.user)
-            or "secretary" in _executive_role_names(request.user)
-        ),
+        # Active EXCO appointment is sufficient; no separate role assignment
+        # is required for the existing Chairman or Secretary.
+        "can_delegate_chairman": can_delegate_chairman,
+        "can_delegate_secretary": can_delegate_secretary,
         "dashboard_executives": Executive.objects.filter(active=True).order_by("display_order", "name"),
         "can_review_membership": _is_membership_approver(request.user),
         "financial_year": financial_year,
