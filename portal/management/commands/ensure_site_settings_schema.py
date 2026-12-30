@@ -35,11 +35,16 @@ class Command(BaseCommand):
             tables = set(connection.introspection.table_names(cursor))
 
         if table not in tables:
-            self.stdout.write(self.style.WARNING(
-                f"{table} does not exist yet. Run Django migrations first; "
-                "the initial migration should create it."
+            # Repair databases whose migration history says the initial schema
+            # was applied even though this table is absent. SiteSettings has no
+            # foreign-key dependencies, so it can be safely recreated without
+            # touching any other table or existing data.
+            with connection.schema_editor() as schema_editor:
+                schema_editor.create_model(SiteSettings)
+            self.stdout.write(self.style.SUCCESS(
+                f"Created missing {table} table; no existing records were changed."
             ))
-            return
+            tables = set(connection.introspection.table_names())
 
         with connection.cursor() as cursor:
             existing = {

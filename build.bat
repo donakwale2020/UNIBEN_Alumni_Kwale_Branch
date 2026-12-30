@@ -174,7 +174,7 @@ goto :step7
 
 :step7
 call :log "[7/12] Apply database migrations"
-"%PYEXE%" manage.py migrate --noinput > "%TMPLOG%" 2>&1
+"%PYEXE%" manage.py migrate --fake-initial --noinput > "%TMPLOG%" 2>&1
 set "RC=%ERRORLEVEL%"
 type "%TMPLOG%"
 type "%TMPLOG%" >> "%LOG%"

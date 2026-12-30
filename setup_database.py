@@ -38,7 +38,10 @@ def main():
 
     host = ask("Database host", old.get("DB_HOST", "127.0.0.1"))
     port_text = ask("Database port", old.get("DB_PORT", "3307"))
-    db_name = ask("Database name", old.get("DB_NAME", "uniben_alumni_kwale"))
+    # Use the established project database; do not silently create or migrate
+    # a similarly named empty database.
+    db_name = "uniben_alumni_kwale"
+    print(f"Database name fixed for this project: {db_name}")
     db_user = ask("Database username", old.get("DB_USER", "root"))
     previous_password = old.get("DB_PASSWORD", "")
     if previous_password:

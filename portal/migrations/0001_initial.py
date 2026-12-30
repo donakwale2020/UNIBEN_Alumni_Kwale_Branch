@@ -7,6 +7,58 @@ import uuid
 from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
+import copy
+
+
+class SafeCreateModel(migrations.CreateModel):
+    """Create initial tables only when they are absent (MySQL-safe resume)."""
+    def database_forwards(self, app_label, schema_editor, from_state, to_state):
+        model = to_state.apps.get_model(app_label, self.name)
+        connection = schema_editor.connection
+        with connection.cursor() as cursor:
+            tables = set(connection.introspection.table_names(cursor))
+        if model._meta.db_table not in tables:
+            super().database_forwards(app_label, schema_editor, from_state, to_state)
+
+    def database_backwards(self, app_label, schema_editor, from_state, to_state):
+        # Preserve pre-existing data during rollback of this adopted migration.
+        return
+
+
+class SafeAddField(migrations.AddField):
+    """Add an initial column only when the physical column is absent."""
+    def database_forwards(self, app_label, schema_editor, from_state, to_state):
+        model = from_state.apps.get_model(app_label, self.model_name)
+        connection = schema_editor.connection
+        with connection.cursor() as cursor:
+            tables = set(connection.introspection.table_names(cursor))
+            if model._meta.db_table not in tables:
+                return super().database_forwards(app_label, schema_editor, from_state, to_state)
+            columns = {c.name for c in connection.introspection.get_table_description(cursor, model._meta.db_table)}
+        field = copy.deepcopy(self.field)
+        field.set_attributes_from_name(self.name)
+        if field.column not in columns:
+            super().database_forwards(app_label, schema_editor, from_state, to_state)
+
+    def database_backwards(self, app_label, schema_editor, from_state, to_state):
+        return
+
+
+class SafeAddConstraint(migrations.AddConstraint):
+    """Add an initial constraint only when it is not already present."""
+    def database_forwards(self, app_label, schema_editor, from_state, to_state):
+        model = to_state.apps.get_model(app_label, self.model_name)
+        connection = schema_editor.connection
+        with connection.cursor() as cursor:
+            tables = set(connection.introspection.table_names(cursor))
+            if model._meta.db_table not in tables:
+                return
+            constraints = connection.introspection.get_constraints(cursor, model._meta.db_table)
+        if self.constraint.name not in constraints:
+            super().database_forwards(app_label, schema_editor, from_state, to_state)
+
+    def database_backwards(self, app_label, schema_editor, from_state, to_state):
+        return
 
 
 class Migration(migrations.Migration):
@@ -18,7 +70,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.CreateModel(
+        SafeCreateModel(
             name='AlumniElection',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -32,7 +84,7 @@ class Migration(migrations.Migration):
                 ('created_at', models.DateTimeField(auto_now_add=True)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Announcement',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -49,7 +101,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-pinned', '-publish_from'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='DownloadItem',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -61,7 +113,7 @@ class Migration(migrations.Migration):
                 ('thrift_report', models.BooleanField(default=False, help_text='Thrift schedule/report: show in general Downloads to non-Thrift-Committee users only.')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='EmploymentOpportunity',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -79,7 +131,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-created_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Executive',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -98,7 +150,7 @@ class Migration(migrations.Migration):
                 'ordering': ['display_order', 'name'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Meeting',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -116,7 +168,7 @@ class Migration(migrations.Migration):
                 'ordering': ['starts_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='PastExecutive',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -136,7 +188,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-year_ended', 'display_order', 'name'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='SiteSettings',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -163,7 +215,7 @@ class Migration(migrations.Migration):
                 ('updated_at', models.DateTimeField(auto_now=True)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='AuditTrail',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -178,7 +230,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-created_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='BankStatementImport',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -196,7 +248,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-period_end', '-uploaded_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ContributionActivity',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -216,7 +268,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-activity_date', '-created_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Expenditure',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -236,7 +288,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-expenditure_date', '-created_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='FinancialYearOpening',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -252,7 +304,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-financial_year'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='MediaItem',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -267,7 +319,7 @@ class Migration(migrations.Migration):
                 ('uploaded_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='MeetingMinutes',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -287,7 +339,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-meeting_date', 'title'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Member',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -329,7 +381,7 @@ class Migration(migrations.Migration):
                 ('user', models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='FinancialAssessment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -342,7 +394,7 @@ class Migration(migrations.Migration):
                 ('member', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='assessments', to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ElectionNomination',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -354,7 +406,7 @@ class Migration(migrations.Migration):
                 ('candidate', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='election_nominations', to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ElectionBallot',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -365,7 +417,7 @@ class Migration(migrations.Migration):
                 ('voter', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='legacy_election_ballots', to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='DiaryEntry',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -378,7 +430,7 @@ class Migration(migrations.Migration):
                 ('member', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='AlumniAward',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -392,7 +444,7 @@ class Migration(migrations.Migration):
                 ('recipient', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='MemberDiaryNote',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -407,7 +459,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-entry_date'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='MemberProfileChangeRequest',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -427,7 +479,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-submitted_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='Payment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -452,7 +504,7 @@ class Migration(migrations.Migration):
                 ('member', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='portal.member')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='BankStatementLine',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -472,7 +524,7 @@ class Migration(migrations.Migration):
                 'ordering': ['transaction_date', 'id'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='SecretBallot',
             fields=[
                 ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
@@ -484,7 +536,7 @@ class Migration(migrations.Migration):
                 'ordering': ['election_id', 'office'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftCommitteeMember',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -494,7 +546,7 @@ class Migration(migrations.Migration):
                 ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='thrift_committee_role', to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftDividendRun',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -515,7 +567,7 @@ class Migration(migrations.Migration):
                 ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftLoan',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -538,7 +590,7 @@ class Migration(migrations.Migration):
                 'ordering': ['status', 'borrower_name'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftLoanRepayment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -560,7 +612,7 @@ class Migration(migrations.Migration):
                 ('recorded_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftLoanSnapshot',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -574,7 +626,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-snapshot_date'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftMember',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -597,12 +649,12 @@ class Migration(migrations.Migration):
                 'ordering': ['full_name'],
             },
         ),
-        migrations.AddField(
+        SafeAddField(
             model_name='thriftloan',
             name='member',
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='loans', to='portal.thriftmember'),
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftDividendLine',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -613,7 +665,7 @@ class Migration(migrations.Migration):
                 ('member', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='dividend_lines', to='portal.thriftmember')),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftContributionRate',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -627,7 +679,7 @@ class Migration(migrations.Migration):
                 'ordering': ['member', 'effective_from'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftOtherIncome',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -643,7 +695,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-income_date', '-id'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftPayment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -668,7 +720,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-payment_date', '-id'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftMonthAllocation',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -682,7 +734,7 @@ class Migration(migrations.Migration):
                 'ordering': ['year', 'month', 'id'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ThriftSettings',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -697,7 +749,7 @@ class Migration(migrations.Migration):
                 ('updated_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='WelfareRequest',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -715,7 +767,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-submitted_at'],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='MeetingAttendance',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -730,7 +782,7 @@ class Migration(migrations.Migration):
                 'constraints': [models.UniqueConstraint(fields=('meeting', 'member'), name='unique_member_meeting_attendance')],
             },
         ),
-        migrations.CreateModel(
+        SafeCreateModel(
             name='ElectionParticipation',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
@@ -744,23 +796,23 @@ class Migration(migrations.Migration):
                 'constraints': [models.UniqueConstraint(fields=('election', 'office', 'member'), name='one_participation_per_office')],
             },
         ),
-        migrations.AddConstraint(
+        SafeAddConstraint(
             model_name='electionnomination',
             constraint=models.UniqueConstraint(fields=('election', 'office', 'candidate'), name='unique_election_candidate_office'),
         ),
-        migrations.AddConstraint(
+        SafeAddConstraint(
             model_name='electionballot',
             constraint=models.UniqueConstraint(fields=('election', 'office', 'voter'), name='one_vote_per_office_per_election'),
         ),
-        migrations.AddConstraint(
+        SafeAddConstraint(
             model_name='thriftloansnapshot',
             constraint=models.UniqueConstraint(fields=('loan', 'snapshot_date'), name='unique_thrift_loan_snapshot'),
         ),
-        migrations.AddConstraint(
+        SafeAddConstraint(
             model_name='thriftdividendline',
             constraint=models.UniqueConstraint(fields=('run', 'member'), name='unique_thrift_dividend_member'),
         ),
-        migrations.AddConstraint(
+        SafeAddConstraint(
             model_name='thriftcontributionrate',
             constraint=models.UniqueConstraint(fields=('member', 'effective_from'), name='unique_thrift_rate_effective_month'),
         ),
