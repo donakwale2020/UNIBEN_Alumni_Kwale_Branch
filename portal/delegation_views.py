@@ -17,24 +17,31 @@ def delegate_officer_permissions(request):
     # Import the project helpers and model only when the endpoint is requested.
     # This avoids circular imports while portal.urls is being loaded.
     from .models import Executive
-    from .views import _is_system_admin, _normalised_group_names
+    from .views import _is_system_admin, _normalised_group_names, _executive_role_names
 
     groups = _normalised_group_names(request.user)
+    exco = _executive_role_names(request.user)
     if _is_system_admin(request.user):
         scope = (request.GET.get("scope") or request.POST.get("scope") or "").upper()
         if scope not in {"CHAIRMAN", "SECRETARY"}:
             scope = "CHAIRMAN"
-    elif "chairman" in groups:
+    elif "chairman" in groups or "chairman" in exco:
         scope = "CHAIRMAN"
-    elif "secretary" in groups:
+    elif "secretary" in groups or "secretary" in exco:
         scope = "SECRETARY"
     else:
         raise PermissionDenied("Only the Chairman or Secretary may delegate these officer permissions.")
 
     target_role = "Vice Chairman" if scope == "CHAIRMAN" else "Assistant Secretary"
+    # Accept legacy/plural position labels while preferring the canonical role.
+    target_positions = [target_role]
+    if scope == "CHAIRMAN":
+        target_positions += ["Vice Chairmen", "Vice Chairman"]
+    else:
+        target_positions += ["Assistant Secretary"]
     target = Executive.objects.filter(
-        active=True, position__iexact=target_role
-    ).select_related("member__user").first()
+        active=True, position__in=target_positions
+    ).select_related("member__user").order_by("position", "pk").first()
 
     if request.method == "POST":
         if not target or not target.member_id or not target.member.user_id:

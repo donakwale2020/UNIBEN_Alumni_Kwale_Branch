@@ -1311,8 +1311,18 @@ def dashboard(request):
         "can_manage_executive_register": _can_manage_executive_register(request.user),
         "can_publish_announcements": _can_publish_announcements(request.user),
         "can_upload_minutes": _can_upload_minutes(request.user),
-        "can_delegate_chairman": bool(_is_system_admin(request.user) or "chairman" in _normalised_group_names(request.user)),
-        "can_delegate_secretary": bool(_is_system_admin(request.user) or "secretary" in _normalised_group_names(request.user)),
+        # Show delegation controls for officers identified either by their
+        # system group or by their active Executive Committee appointment.
+        "can_delegate_chairman": bool(
+            _is_system_admin(request.user)
+            or "chairman" in _normalised_group_names(request.user)
+            or "chairman" in _executive_role_names(request.user)
+        ),
+        "can_delegate_secretary": bool(
+            _is_system_admin(request.user)
+            or "secretary" in _normalised_group_names(request.user)
+            or "secretary" in _executive_role_names(request.user)
+        ),
         "dashboard_executives": Executive.objects.filter(active=True).order_by("display_order", "name"),
         "can_review_membership": _is_membership_approver(request.user),
         "financial_year": financial_year,
@@ -2940,6 +2950,9 @@ def thrift_dashboard(request):
         "computed_admin_fees":computed_admin_fees,"computed_interest":computed_interest,
         "is_thrift_chairman":_thrift_role(request.user,"CHAIRMAN"),
         "is_thrift_secretary":_thrift_role(request.user,"SECRETARY"),
+        "can_publish_thrift_announcement": bool(
+            _thrift_role(request.user, "CHAIRMAN") or _thrift_role(request.user, "SECRETARY")
+        ),
         "can_manage_committee":_thrift_association_admin(request.user),
         "is_thrift_committee_member":ThriftCommitteeMember.objects.filter(user=request.user, active=True).exists(),
         "today":timezone.localdate(),
