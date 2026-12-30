@@ -390,3 +390,55 @@ table{vertical-align:middle}
     writing-mode: horizontal-tb;
   }
 }
+
+
+/* Member payment history: preserve readable column widths on phones.
+   The table scrolls horizontally instead of squeezing text into single letters. */
+.member-payment-history-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.member-payment-history-table {
+  width: 100%;
+  min-width: 760px;
+  table-layout: auto;
+  margin-bottom: 0;
+}
+.member-payment-history-table th,
+.member-payment-history-table td {
+  padding: .75rem .85rem;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+  writing-mode: horizontal-tb;
+}
+.member-payment-history-table th {
+  white-space: nowrap;
+  font-weight: 700;
+  color: #35105f;
+  background: #faf8fc;
+}
+.member-payment-history-table td { white-space: nowrap; }
+.member-payment-history-table td:nth-child(2) {
+  min-width: 155px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.member-payment-history-table td:nth-child(3) { min-width: 145px; }
+.member-payment-history-table td:last-child { min-width: 145px; }
+.member-payment-history-table a {
+  display: inline-block;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+}
+@media (max-width: 767.98px) {
+  .member-payment-history-wrap { margin-right: -2px; }
+  .member-payment-history-table { min-width: 760px; }
+  .member-payment-history-table th,
+  .member-payment-history-table td { font-size: .88rem; padding: .7rem .65rem; }
+}
