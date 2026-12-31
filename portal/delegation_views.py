@@ -21,27 +21,39 @@ def delegate_officer_permissions(request):
 
     groups = _normalised_group_names(request.user)
     exco = _executive_role_names(request.user)
+    requested_scope = (request.GET.get("scope") or request.POST.get("scope") or "").strip().upper()
+    allowed_scopes = set()
     if _is_system_admin(request.user):
-        scope = (request.GET.get("scope") or request.POST.get("scope") or "").upper()
-        if scope not in {"CHAIRMAN", "SECRETARY"}:
-            scope = "CHAIRMAN"
-    elif "chairman" in groups or "chairman" in exco:
-        scope = "CHAIRMAN"
-    elif "secretary" in groups or "secretary" in exco:
-        scope = "SECRETARY"
-    else:
+        allowed_scopes.update({"CHAIRMAN", "SECRETARY"})
+    if "chairman" in groups or "chairman" in exco:
+        allowed_scopes.add("CHAIRMAN")
+    if "secretary" in groups or "secretary" in exco:
+        allowed_scopes.add("SECRETARY")
+    if not allowed_scopes:
         raise PermissionDenied("Only the Chairman or Secretary may delegate these officer permissions.")
+    # Honour the scope selected on the dashboard. This matters when one account
+    # has both appointments: the Secretary must still be able to delegate the
+    # Secretary scope instead of always being routed to Chairman.
+    scope = requested_scope if requested_scope in allowed_scopes else (
+        "CHAIRMAN" if "CHAIRMAN" in allowed_scopes else "SECRETARY"
+    )
 
     target_role = "Vice Chairman" if scope == "CHAIRMAN" else "Assistant Secretary"
     # Accept legacy/plural position labels while preferring the canonical role.
-    target_positions = [target_role]
-    if scope == "CHAIRMAN":
-        target_positions += ["Vice Chairmen", "Vice Chairman"]
-    else:
-        target_positions += ["Assistant Secretary"]
-    target = Executive.objects.filter(
-        active=True, position__in=target_positions
-    ).select_related("member__user").order_by("position", "pk").first()
+    target_candidates = Executive.objects.filter(active=True).select_related(
+        "member__user"
+    ).order_by("display_order", "pk")
+    target = None
+    for candidate in target_candidates:
+        label = " ".join((candidate.position or "").lower().replace("_", " ").replace("-", " ").split())
+        tokens = set(__import__("re").findall(r"[a-z0-9]+", label))
+        if scope == "CHAIRMAN":
+            matches = "chairman" in tokens and bool({"vice", "deputy"} & tokens)
+        else:
+            matches = "secretary" in tokens and bool({"assistant", "asst", "deputy"} & tokens)
+        if matches:
+            target = candidate
+            break
 
     if request.method == "POST":
         if not target or not target.member_id or not target.member.user_id:

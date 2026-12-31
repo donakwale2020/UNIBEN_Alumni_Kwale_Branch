@@ -377,17 +377,19 @@ def _executive_role_names(user):
         if not label:
             continue
         roles.add(label)
-        # Canonicalise common legacy position descriptions without confusing
-        # Vice Chairman with Chairman or Assistant Secretary with Secretary.
-        if "vice chairman" in label or "vice chairmen" in label:
-            roles.add("vice chairman")
-        elif "assistant secretary" in label:
-            roles.add("assistant secretary")
-        elif "chairman" in label:
+        # Canonicalise position labels by role tokens. Branch/General/Financial
+        # Secretary and Chairman (Branch) are valid labels, while Vice Chairman
+        # and Assistant Secretary must never inherit the principal role.
+        tokens = set(re.findall(r"[a-z0-9]+", label))
+        if "chairman" in tokens and not ({"vice", "deputy"} & tokens):
             roles.add("chairman")
-        elif label == "secretary" or label.startswith("secretary "):
+        elif "chairman" in tokens:
+            roles.add("vice chairman")
+        if "secretary" in tokens and not ({"assistant", "asst", "deputy"} & tokens):
             roles.add("secretary")
-        elif label in {"pro", "public relations officer"} or "public relations officer" in label:
+        elif "secretary" in tokens:
+            roles.add("assistant secretary")
+        if label in {"pro", "public relations officer"} or "public relations officer" in label:
             roles.add("pro")
     return roles
 
