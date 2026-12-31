@@ -2,7 +2,17 @@ from .models import SiteSettings, ThriftCommitteeMember, Member
 import json
 
 def site_settings(request):
-    return {"site_config": SiteSettings.objects.first()}
+    # Password-reset pages must remain available even if the optional site
+    # settings table is temporarily unavailable on the production database.
+    # These public authentication pages can render safely without site_config.
+    if request.path_info.startswith("/password/reset/"):
+        return {"site_config": None}
+    try:
+        return {"site_config": SiteSettings.objects.first()}
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Unable to load optional site settings")
+        return {"site_config": None}
 
 def _is_system_admin(user):
     """Recognise all system administrator tiers consistently in navigation."""
