@@ -44,15 +44,24 @@ class MemberModuleAccessMiddleware:
         _MEMBER_ACCESS_SCHEMA_READY = table in tables
 
     def __call__(self, request):
-        self._ensure_schema()
+        # This middleware only protects member modules. Do not perform database
+        # schema inspection or membership-number maintenance for anonymous
+        # requests (especially login and password-reset POSTs).
         user = getattr(request, "user", None)
-        if user and user.is_authenticated and not user.is_superuser:
+        if not user or not user.is_authenticated:
+            return self.get_response(request)
+
+        path = request.path_info.strip("/").split("/")[0].lower()
+        if path not in self.PATH_MODULES and path != "thrift":
+            return self.get_response(request)
+
+        self._ensure_schema()
+        if not user.is_superuser:
             is_admin = user.groups.filter(name__iregex=r"admin|superuser|super user").exists()
             if not is_admin:
                 from .models import Member
                 member = Member.objects.filter(user=user).only("access_modules").first()
                 if member:
-                    path = request.path_info.strip("/").split("/")[0].lower()
                     required = self.PATH_MODULES.get(path)
                     if path == "thrift":
                         parts = request.path_info.strip("/").split("/")
