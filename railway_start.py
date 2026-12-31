@@ -312,9 +312,22 @@ def main():
     ):
         run_manage(*command)
 
+    # Password-reset SMTP calls must be allowed to time out and return a
+    # controlled response instead of having Gunicorn kill the worker at its
+    # 30-second default. SMTP itself is capped at 10 seconds in settings.py.
+    # The longer worker timeout also protects other legitimate slower requests.
     os.execvp(
         "gunicorn",
-        ["gunicorn", "config.wsgi:application", "--bind", f"0.0.0.0:{port}"],
+        [
+            "gunicorn",
+            "config.wsgi:application",
+            "--bind", f"0.0.0.0:{port}",
+            "--timeout", "90",
+            "--graceful-timeout", "30",
+            "--access-logfile", "-",
+            "--error-logfile", "-",
+            "--capture-output",
+        ],
     )
 
 

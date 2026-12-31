@@ -197,7 +197,13 @@ else:
     EMAIL_USE_SSL = False
     EMAIL_HOST_USER = ""
     EMAIL_HOST_PASSWORD = ""
-EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "20"))
+# Keep SMTP connection attempts shorter than the Gunicorn worker timeout.
+# Invalid or excessive environment values must not leave password-reset POSTs
+# blocked long enough for Gunicorn to kill the worker.
+try:
+    EMAIL_TIMEOUT = max(3, min(int(os.getenv("EMAIL_TIMEOUT", "8")), 10))
+except (TypeError, ValueError):
+    EMAIL_TIMEOUT = 8
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "no-reply@unibenalumni-kwale.org")
 SERVER_EMAIL = os.getenv("SERVER_EMAIL", DEFAULT_FROM_EMAIL)
 PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY", "")

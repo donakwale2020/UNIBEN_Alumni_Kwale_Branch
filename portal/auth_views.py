@@ -4,6 +4,7 @@ import logging
 from django.contrib.auth import views as auth_views
 from django.http import HttpResponse
 from django.shortcuts import resolve_url
+from django.conf import settings
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.utils.decorators import method_decorator
@@ -82,6 +83,13 @@ class SafePasswordResetView(auth_views.PasswordResetView):
             raise
 
     def form_valid(self, form):
+        # Do not log the submitted email address or any reset token.
+        logger.info(
+            "Password-reset POST accepted; starting Django reset email workflow "
+            "(backend=%s, timeout=%s)",
+            getattr(settings, "EMAIL_BACKEND", "unknown"),
+            getattr(settings, "EMAIL_TIMEOUT", "default"),
+        )
         try:
             response = super().form_valid(form)
             logger.info(
